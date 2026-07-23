@@ -2,6 +2,25 @@
 
 Guidelines for agents working in this repository.
 
+## What ari is
+
+ari is a standalone **agentic runtime orchestrator**, consumed as a TypeScript library. It runs the agent loop — model calls, tool execution, context management, streaming — behind a small interface. Transport (HTTP), auth, and business logic live in the consuming services, never here. It is hand-designed: favor deliberate architectural reasoning over generating large amounts of code unprompted.
+
+## Product neutrality
+
+ari is **product-agnostic** and must read as an independent framework. Never reference any specific consuming product, company, or business domain (e.g. a particular app, or a vertical like finance/investing) anywhere in this repo — code, docs, comments, examples, tests, commit messages, or issues. Refer to consumers generically ("the consuming service", "the consuming backend", "a chat UI") and use neutral example names ("data lookups", "record mutations").
+
+## Design canon
+
+The design is frozen and documented; treat these as the source of truth and conform to them exactly when implementing. Read the relevant ones before designing or coding:
+
+- `CONTEXT.md` — canonical vocabulary. Use these terms in code and tests; don't drift to synonyms.
+- `docs/design/agent-loop.md` — the end-to-end state flow and decision log (D1–D18).
+- `docs/design/class-diagram.md` — the public surface and internal class structure (D19–D27).
+- `docs/adr/` — binding architectural decisions.
+
+Record **why** alongside **what**: a change that deviates from a frozen decision is itself a decision-log entry or ADR amendment, never a silent drift.
+
 ## File size
 
 - Keep each file under **200 lines**. Split modules when a file grows past that.
@@ -22,6 +41,15 @@ Fix failures before considering the work done. Prefer `pnpm test` as well when b
 - Write or update failing tests first, then implement until they pass.
 - Prefer focused tests under `tests/`.
 - Do not ship behavior changes without covering tests.
+
+## Closing issues
+
+Do **not** close a GitHub issue until **both** are true:
+
+1. The code implementing it is **committed**, and
+2. A **human has explicitly given the go-ahead**.
+
+Passing tests, a green build, or "the work looks done" is not sufficient — surface the finished work, show the diff, and wait for human approval before closing. Never close an issue autonomously.
 
 ## Agent skills
 
