@@ -42,6 +42,12 @@ Fix failures before considering the work done. Prefer `pnpm test` as well when b
 - Prefer focused tests under `tests/`.
 - Do not ship behavior changes without covering tests.
 
+## Branches and PRs
+
+- Work each issue on its own branch named `<issue-number>-<slug>` (e.g. `12-walking-skeleton`) — the format GitHub's "Create a branch" button generates from an issue. Never commit on `main`; branch first.
+- Open a PR into `main`. Reference the issue with a plain `Issue: #<n>` so the PR links to it (and back-references it) **without** auto-closing — the issue is closed manually after merge.
+- CI (lint, typecheck, build, test) must be green before merge.
+
 ## Closing issues
 
 Do **not** close a GitHub issue until **both** are true:
