@@ -44,6 +44,10 @@ _Avoid_: branch (that's the product-level concept built on forks), clone
 An opaque identity (`userId`) stamped on a session. Ari stores and indexes it — for future per-user long-term memory — but never interprets it; authentication and ownership live in the consuming service. When the caller omits `userId` at create, ari sets it to the session id (guest convention: `userId === sessionId` means anonymous).
 _Avoid_: account, principal
 
+**Runtime**:
+The agent-scoped loop engine wired by `createAgent`: defaults, provider gateway, and later tools/hooks. One Runtime per Agent; many Sessions share it and differ only by session id + store meta/transcript. Effective turn config = session selections over agent defaults. Detail: class-diagram D28.
+_Avoid_: TurnRunner (folded into Runtime), engine (say Runtime)
+
 ### Tools
 
 **Effect**:

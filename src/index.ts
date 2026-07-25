@@ -1,12 +1,12 @@
 /**
  * ari — an agentic runtime orchestrator, consumed as a TypeScript library.
  *
- * Public surface (class-diagram.md): the factory, the Agent/Session/TurnHandle
- * interfaces, the SessionStore port with its adapters, events, and typed
- * errors. Everything else is implementation.
+ * Public surface (class-diagram.md): the factory, Agent/Session types,
+ * SessionStore port with its adapters, events, and typed errors.
+ * Everything else is implementation. Construct via createAgent — not `new Agent`.
  */
 export { createAgent } from './agent.js';
-export type { Agent, AgentConfig } from './agent.js';
+export type { Agent, AgentConfig, AgentRunOptions } from './agent.js';
 export { memorySessionStore } from './store/memory.js';
 export {
   AriError,

@@ -11,6 +11,10 @@ Package layout: **`ari`** (the everyday surface below), **`ari/redis`** (Redis s
 keeps the redis dependency optional), **`ari/test`** (in-memory store, mock helpers, the
 store contract suite). No `ari/extend` yet — see D21.
 
+Internal modules (under `src/`): `session/` (Session + lifecycle), `runtime/` (Runtime loop,
+EventChannel, TranscriptWriter), `provider/` (ProviderGateway — AI SDK seam, ADR-0001),
+`store/` (SessionStore port + adapters).
+
 ---
 
 ## Public surface
@@ -187,17 +191,14 @@ classDiagram
         create-load-fork of session data; ID minting (D12, D15)
     }
     class Runtime {
-        agent-scoped loop entry Session holds (D28); store/provider/defaults;
-        later tools hooks config-merge; owns TurnRunner internals
+        agent-scoped loop Session holds (D28): start turn, steps→checkpoints→drain;
+        store/provider/defaults; later tools hooks config-merge
     }
     class ActiveTurnRegistry {
         sessionId → running turn; one-turn invariant; routes send and halt
     }
     class Inbox {
         steer and queue entries; halt AbortController; read at Checkpoints (D2, D3)
-    }
-    class TurnRunner {
-        the loop: steps → checkpoints → finalize → drain queue (ADR-0002)
     }
     class CheckpointGate {
         absorbs steered messages; halt check; hands to CompactionGovernor
@@ -266,19 +267,18 @@ classDiagram
     Session --> SessionLifecycle
     Session --> Runtime
     SessionLifecycle --> SessionStore
-    Runtime --> TurnRunner
     ActiveTurnRegistry --> Inbox
-    ActiveTurnRegistry --> TurnRunner
+    ActiveTurnRegistry --> Runtime
     ConfigResolver --> ModelRegistry
     ConfigResolver --> PromptRegistry
     ConfigResolver --> ToolRegistry
     ConfigResolver --> SessionStore : meta write-back
 
-    TurnRunner --> StepExecutor
-    TurnRunner --> CheckpointGate
-    TurnRunner --> TranscriptWriter
-    TurnRunner --> EventChannel
-    TurnRunner --> HookBus : pre and post turn
+    Runtime --> StepExecutor
+    Runtime --> CheckpointGate
+    Runtime --> TranscriptWriter
+    Runtime --> EventChannel
+    Runtime --> HookBus : pre and post turn
     CheckpointGate --> Inbox
     CheckpointGate --> CompactionGovernor
 
@@ -309,9 +309,9 @@ ToolInvoker); `Checkpoint` = CheckpointGate (+ Inbox, CompactionGovernor); `Pers
 appear in exactly two classes (ProviderGateway, ModelRegistry) — an SDK major-version
 migration is confined there.
 
-Every class maps to one file ≤200 lines (AGENTS.md); `TurnRunner` and `StepExecutor` are the
-ones expected to press against the limit — split their private helpers before splitting
-their interfaces.
+Every class maps to one file ≤200 lines (AGENTS.md); `Runtime` and `StepExecutor` are the
+ones expected to press against the limit — split their private helpers (or extract
+StepExecutor/CheckpointGate from Runtime) before splitting their interfaces.
 
 ---
 
@@ -445,7 +445,7 @@ and wants a session that always exists (D12 amendment). Compose as
   remember the last one.
 - Moving tools/hooks/model registries onto Session so `run` “has what it needs” — those are
   agent code; Session holds only serializable selections (D14/D26). Wiring uses `Runtime`
-  (D28), not constructor drilling.
+  (D28), not constructor drilling. Cardinality and config ownership: see D28.
 - Inferred create on resume APIs (`session(id)`, `run` with sessionId) — still forbidden
   (D12); use `getOrCreate` when create-if-missing is intentional.
 
@@ -486,22 +486,57 @@ non-lossy, nothing requires the handle before the turn starts. Same guarantees (
 **Rejected:** Sync return + `started` (a patch for a constraint D25 deleted); resolving at
 turn *completion* (that's `result` — would kill streaming).
 
-### D28 — Session stays thin: `Runtime` holds loop collaborators
+### D28 — Session stays thin: `Runtime` holds the loop
 **What:** `Session` constructor takes `(id, lifecycle, runtime)` only. `Runtime` is
-agent-scoped: store, provider gateway, default instructions, and later tools/hooks/config
-merge / the multi-step loop. `session.run` loads transcript via lifecycle, then
-`runtime.start(...)`. Mid-session model/instructions/tool changes stay session **config**
-(data) applied at turn start — not new fields on `Session`. `Agent` is likewise a class
-with a thin ctor `(store, lifecycle, runtime)`; `createAgent` validates and wires.
+agent-scoped: store, provider gateway, a `SessionConfig` defaults bag, the turn loop, and
+later tools/hooks. `session.run` loads transcript + meta via lifecycle, then
+`runtime.start(..., sessionConfig)`; effective config = `{ ...defaults, ...sessionConfig }`
+(D14 skeleton — turn override later). Mid-session changes stay session **config** (data),
+not fields on `Session`. `Agent` is likewise a class with a thin ctor
+`(store, lifecycle, runtime)`; `createAgent` validates and wires.
+
+**Cardinality:**
+```
+createAgent(config)
+       │  1 : 1
+       ▼
+    Runtime     ← hooks, tools, defaults, gateway (one agent's code)
+       │  1 : many
+       ▼
+    Session × N ← thin bind: id + lifecycle + *same* Runtime
+```
+- **Agent ↔ Runtime = 1:1.** One `createAgent` builds one Runtime. A Runtime always
+  carries exactly that agent's hooks/tools/defaults — never a mix of agents.
+- **Runtime ↔ Session = 1:N.** Many concurrent sessions reuse the same Runtime. They
+  differ by session id and what's in the store for that id (transcript, `config`,
+  `metadata`). Runtime does not cache per-session history; each `start` loads from the
+  store, merges defaults ◃ session config, runs the turn, appends under that id.
+- **Sub-agent = other Agent = other Runtime.** A nested agent is a separate
+  `createAgent` (own hooks/tools/defaults). It may share a `SessionStore`; child sessions
+  use `metadata.parentSessionId` for lineage (D25). Do not reuse the parent's Runtime for
+  a differently configured sub-agent.
+
+**Config ownership (not two competing owners — two merge inputs):**
+- Agent → Runtime at wire time: **defaults** (live agent defaults bag).
+- Session → Runtime per `start`: **this turn's session selections** from meta.
+- Hooks/tools (code) register on `AgentConfig`, live on Runtime; Session never holds
+  functions. Policy that depends on `metadata` (e.g. a UI flag) is either consumer
+  `session.update({ config })` or a hook that reads meta at turn start — ari does not
+  interpret metadata.
+
 **Why:** Avoids drilling every new collaborator through `Session`'s constructor as the MVP
-grows; keeps the D14 line (code on the agent/runtime, selections on the session); one
-`Runtime` per `createAgent` is shared across all bound sessions (safe — registries are
-immutable after boot; per-session state lives in the store). Symmetric class shape for
-Agent/Session — extension remains registries/ports, not subclassing.
+grows; keeps the D14 line (code on the agent/runtime, selections on the session); shared
+Runtime is safe because registries are immutable after boot and per-session state lives in
+the store. Symmetric class shape for Agent/Session — extension remains registries/ports,
+not subclassing. No separate `TurnRunner` layer: Runtime *is* the loop entry; extract
+StepExecutor/CheckpointGate when those grow, not a pass-through wrapper.
 **Rejected:** Growing `Session(id, store, gateway, tools, hooks, …)`; giving each Session
 its own copy of registries; putting `run` on Agent to “avoid drilling” (drilling moves to
 Agent methods and reopens D25's rejected shapes); `new Agent(config)` as the public entry
-(validation/wiring belong in `createAgent`).
+(validation/wiring belong in `createAgent`); a `TurnRunner` class that only forwards to
+the same collaborators Runtime already holds; baking agent defaults into session meta at
+create (freezes defaults into the store, couples session data to the creating agent, breaks
+“same store, different agent” binding).
 
 ---
 
