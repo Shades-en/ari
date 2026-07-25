@@ -16,7 +16,7 @@ The design is frozen and documented; treat these as the source of truth and conf
 
 - `CONTEXT.md` — canonical vocabulary. Use these terms in code and tests; don't drift to synonyms.
 - `docs/design/agent-loop.md` — the end-to-end state flow and decision log (D1–D18).
-- `docs/design/class-diagram.md` — the public surface and internal class structure (D19–D27).
+- `docs/design/class-diagram.md` — the public surface and internal class structure (D19–D28).
 - `docs/adr/` — binding architectural decisions.
 
 Record **why** alongside **what**: a change that deviates from a frozen decision is itself a decision-log entry or ADR amendment, never a silent drift.

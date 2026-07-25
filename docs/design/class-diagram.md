@@ -3,7 +3,7 @@
 Maps the frozen state flow ([agent-loop.md](./agent-loop.md), D1–D18) onto ari's OOP module
 structure. Produced by a design-it-twice pass: three parallel designs under opposing
 constraints (A: minimal surface, B: maximal flexibility, C: trivial common case), compared on
-depth, locality, and seam placement, then merged. Decisions D19–D23 below record what was
+depth, locality, and seam placement, then merged. Decisions D19–D28 below record what was
 taken from which design and why. Control-placement (steer/halt) is grounded in the
 framework survey at [../research/steer-halt-placement.md](../research/steer-halt-placement.md).
 
@@ -25,7 +25,7 @@ export interface AgentConfig {
   models: Record<string, LanguageModel>;
   defaultModel: string;                        // key into `models`
   store?: SessionStore;                        // default: memorySessionStore()
-  system?: string | PromptRef;
+  instructions?: string | PromptRef;
   prompts?: Record<string, PromptTemplate>;
   tools?: Record<string, Tool>;                // via defineTool(); effect defaults 'write'
   hooks?: Hooks;                               // 8 points (D11)
@@ -43,12 +43,24 @@ export function defineTool<In>(def: {
 }): Tool;
 
 // ── the Agent: session factory + binder (D25) ────────────────────────────
-export interface Agent {
-  /** Create — throws SessionAlreadyExistsError if a supplied id exists (D12). */
-  createSession(opts?: { id?: string; userId?: string; config?: SessionConfig;
-                         metadata?: Record<string, unknown> }): Promise<Session>;
+// Class (like Session). Construct via createAgent — thin ctor holds store /
+// lifecycle / runtime; subclassing is not an extension point.
+export class Agent {
+  /** Create — throws SessionAlreadyExistsError if a supplied sessionId exists (D12). */
+  createSession(opts?: CreateSessionOptions): Promise<Session>;
   /** Pure binding, no I/O — existence is checked on the first operation (D12 resume). */
   session(id: string): Session;
+  /** Explicit create-if-missing for a caller id (D12). Always returns an existing session. */
+  getOrCreate(sessionId: string, opts?: Omit<CreateSessionOptions, 'sessionId'>): Promise<Session>;
+  /**
+   * Create-or-bind sugar (D25): AgentRunOptions = CreateSessionOptions.
+   * no sessionId → create (minted) + run; with sessionId → resume + run
+   * (unknown id fails). Caller-chosen create ids: getOrCreate / createSession.
+   * Returns `{ session, handle }`.
+   */
+  run(message: UserMessageInput, opts?: AgentRunOptions): Promise<{ session: Session; handle: TurnHandle }>;
+  /** Non-streaming sugar: run then result. Returns `{ session, result }`. */
+  complete(message: UserMessageInput, opts?: AgentRunOptions): Promise<{ session: Session; result: TurnResult }>;
   close(): Promise<void>;
 }
 
@@ -59,8 +71,12 @@ export interface Session {
       rejects with SessionNotFoundError / SessionBusyError / ConfigError
       BEFORE any streaming (D27). "run" is a verb only — the noun stays Turn (D24). */
   run(message: UserMessageInput, config?: SessionConfig): Promise<TurnHandle>;
+  /** Non-streaming sugar: await run(msg).then(h => h.result). Same loop (D10). */
+  complete(message: UserMessageInput, config?: SessionConfig): Promise<TurnResult>;
   steer(message: UserMessageInput): Promise<{ messageId: string }>;
-  queue(message: UserMessageInput): Promise<{ messageId: string }>;
+  // queue starts a fresh turn, so it may carry config for that turn's boundary
+  // (symmetric with run); steer joins the running turn and cannot (D26).
+  queue(message: UserMessageInput, config?: SessionConfig): Promise<{ messageId: string }>;
   halt(): Promise<{ halted: boolean }>;                       // idempotent
   fork(opts?: { atMessageId?: string }): Promise<Session>;    // composable: fork().run(...)
   transcript(): Promise<TranscriptRecord[]>;
@@ -76,7 +92,7 @@ export interface Session {
 export interface SessionConfig {               // effective config = session meta at turn start,
                                                // over agent defaults; last write wins (D26)
   model?: string;                              // NAME in the registry — Redis-serializable (D20)
-  system?: string | PromptRef;
+  instructions?: string | PromptRef;
   tools?: string[];                            // narrowing only (D14)
   maxSteps?: number;
   compaction?: { threshold?: number; verbatimTail?: number; model?: string };
@@ -94,6 +110,8 @@ export interface TurnHandle {
 // the pre-stream typed failures (D27 — superseded D22's started).
 
 // AriEvent: the 13-event union frozen in agent-loop.md (D10 + compaction-started/finished).
+// `turn-started` carries { sessionId, turnId } only — no `created` flag: create-vs-resume
+// is structural via createSession()/session() (D25), so the turn need not report it.
 // Errors: AriError base + named subclasses per D16, plus additive SessionBusyError
 // (turn on busy session) and NoActiveTurnError (send/halt on idle session).
 
@@ -138,7 +156,7 @@ classDiagram
         +id string
         +run(message, config) Promise~TurnHandle~
         +steer(message)
-        +queue(message)
+        +queue(message, config)
         +halt()
         +fork(opts) Promise~Session~
         +transcript()
@@ -167,6 +185,10 @@ classDiagram
     }
     class SessionLifecycle {
         create-load-fork of session data; ID minting (D12, D15)
+    }
+    class Runtime {
+        agent-scoped loop entry Session holds (D28); store/provider/defaults;
+        later tools hooks config-merge; owns TurnRunner internals
     }
     class ActiveTurnRegistry {
         sessionId → running turn; one-turn invariant; routes send and halt
@@ -238,9 +260,13 @@ classDiagram
     SessionStore <|.. MemorySessionStore
 
     AriAgent --> SessionLifecycle
+    AriAgent --> Runtime
     AriAgent --> ActiveTurnRegistry
     AriAgent --> ConfigResolver
+    Session --> SessionLifecycle
+    Session --> Runtime
     SessionLifecycle --> SessionStore
+    Runtime --> TurnRunner
     ActiveTurnRegistry --> Inbox
     ActiveTurnRegistry --> TurnRunner
     ConfigResolver --> ModelRegistry
@@ -398,16 +424,40 @@ session verbs must not belong to any one agent's method list while a *running tu
 necessarily executed by one agent — which is exactly what the bound view expresses. Session
 *data* stays agent-agnostic (any agent on the same store can read/fork it); the *binding* is
 per-agent. ADR-0005's substance is unchanged: control is still agent-side and ID-addressed
-— `session(id)` *is* the address.
-**Rejected:** Flat sessionId-parameter methods on `Agent` (D19's original spelling — blurs
-runtime vs session data, collides with sub-agents); a stateful Session object with cached
-history (staleness questions, invites misuse).
+— `session(id)` *is* the address. Linguistically “the agent runs” is natural, but in a
+server one `Agent` serves many concurrent sessions; `run` names “start a turn **in this
+session**,” not “the session is the brain.”
+**Sugar:** `agent.run(msg)` / `agent.run(msg, { sessionId })` is create-or-bind over
+`session.run`, returning `{ session, handle }`. Omitting `sessionId` mints a session per
+call. With `sessionId`, resume only — unknown id → `SessionNotFoundError` (not
+`getOrCreate`). No attached-session slot. Mid-turn control stays on `Session`.
+**Also:** `getOrCreate(id)` — explicit create-if-missing when the caller supplies the id
+and wants a session that always exists (D12 amendment). Compose as
+`const s = await agent.getOrCreate(id); await s.complete(msg)` when that policy is desired.
+**Rejected:**
+- Flat sessionId-parameter methods on `Agent` for *all* session verbs (D19's original
+  spelling — blurs runtime vs session data, collides with sub-agents). `run` / `getOrCreate`
+  are the narrow exceptions.
+- A stateful Session object with cached history (staleness questions, invites misuse).
+- **One session permanently attached to the agent** (`agent.currentSession = …`) — process-
+  scoped agents handle many sessions; a single attached session is a shared-state bug under
+  concurrency. `agent.run(msg)` without an id **creates** a session per call; it does not
+  remember the last one.
+- Moving tools/hooks/model registries onto Session so `run` “has what it needs” — those are
+  agent code; Session holds only serializable selections (D14/D26). Wiring uses `Runtime`
+  (D28), not constructor drilling.
+- Inferred create on resume APIs (`session(id)`, `run` with sessionId) — still forbidden
+  (D12); use `getOrCreate` when create-if-missing is intentional.
 
 ### D26 — Session state: `update()` + config-as-selection; no agent-level state
 **What:** `session.update({ config?, metadata? })` patches session meta between turns. One
 semantic for all reconfiguration: *patch session meta, applied at the next turn start* —
 `run(msg, config)` is the same patch folded atomically into starting a turn; last write
 wins; effective config = session meta over agent defaults; nothing changes mid-turn (D14).
+`queue(msg, config)` likewise carries config, since a queued message starts a fresh turn
+whose boundary the config applies at — symmetric with `run`. `steer` cannot: it joins the
+already-running turn, whose config is locked. So the config carriers are `run`, `queue`, and
+`update()`; `steer` is message-only.
 Session config carries **only serializable selections** — model *names*, tool *name lists*,
 prompt *refs* — pointing into the agent's code registries; tool selection removes tools from
 the model's context entirely, while hooks veto conditionally at call time (complementary,
@@ -435,6 +485,23 @@ non-lossy, nothing requires the handle before the turn starts. Same guarantees (
 404/409 before opening SSE), one less concept.
 **Rejected:** Sync return + `started` (a patch for a constraint D25 deleted); resolving at
 turn *completion* (that's `result` — would kill streaming).
+
+### D28 — Session stays thin: `Runtime` holds loop collaborators
+**What:** `Session` constructor takes `(id, lifecycle, runtime)` only. `Runtime` is
+agent-scoped: store, provider gateway, default instructions, and later tools/hooks/config
+merge / the multi-step loop. `session.run` loads transcript via lifecycle, then
+`runtime.start(...)`. Mid-session model/instructions/tool changes stay session **config**
+(data) applied at turn start — not new fields on `Session`. `Agent` is likewise a class
+with a thin ctor `(store, lifecycle, runtime)`; `createAgent` validates and wires.
+**Why:** Avoids drilling every new collaborator through `Session`'s constructor as the MVP
+grows; keeps the D14 line (code on the agent/runtime, selections on the session); one
+`Runtime` per `createAgent` is shared across all bound sessions (safe — registries are
+immutable after boot; per-session state lives in the store). Symmetric class shape for
+Agent/Session — extension remains registries/ports, not subclassing.
+**Rejected:** Growing `Session(id, store, gateway, tools, hooks, …)`; giving each Session
+its own copy of registries; putting `run` on Agent to “avoid drilling” (drilling moves to
+Agent methods and reopens D25's rejected shapes); `new Agent(config)` as the public entry
+(validation/wiring belong in `createAgent`).
 
 ---
 

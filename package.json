@@ -16,7 +16,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "dev": "tsx src/index.ts",
+    "example": "node --env-file-if-exists=examples/.env --import tsx",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -24,7 +24,7 @@
     "test:watch": "vitest"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "license": "UNLICENSED",
   "private": true,
@@ -36,6 +36,7 @@
     ]
   },
   "devDependencies": {
+    "@ai-sdk/openai": "^4.0.19",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.1.1",
     "eslint": "^10.7.0",
@@ -45,5 +46,8 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.65.0",
     "vitest": "^4.1.10"
+  },
+  "dependencies": {
+    "ai": "^7.0.36"
   }
 }

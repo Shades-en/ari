@@ -41,7 +41,7 @@ Creating a new session whose history is a copy of another session's (optionally 
 _Avoid_: branch (that's the product-level concept built on forks), clone
 
 **User**:
-An opaque identity (`userId`) optionally stamped on a session. Ari stores and indexes it — for future per-user long-term memory — but never interprets it; authentication and ownership live in the consuming service.
+An opaque identity (`userId`) stamped on a session. Ari stores and indexes it — for future per-user long-term memory — but never interprets it; authentication and ownership live in the consuming service. When the caller omits `userId` at create, ari sets it to the session id (guest convention: `userId === sessionId` means anonymous).
 _Avoid_: account, principal
 
 ### Tools
