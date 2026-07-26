@@ -1,0 +1,51 @@
+/**
+ * Typed error hierarchy (design: agent-loop.md D16).
+ *
+ * The skeleton ships the base class plus the session/config subclasses.
+ * Provider-failure classification (`ProviderError` with retry policy) arrives
+ * in a later ticket; until then provider failures surface as a plain
+ * `AriError` with code `provider-failure`.
+ */
+export type AriErrorCode =
+  | 'config-invalid'
+  | 'events-already-consumed'
+  | 'provider-failure'
+  | 'session-already-exists'
+  | 'session-not-found';
+
+export class AriError extends Error {
+  readonly code: AriErrorCode;
+
+  constructor(code: AriErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'AriError';
+    this.code = code;
+  }
+}
+
+export class ConfigError extends AriError {
+  constructor(message: string, options?: ErrorOptions) {
+    super('config-invalid', message, options);
+    this.name = 'ConfigError';
+  }
+}
+
+export class SessionNotFoundError extends AriError {
+  readonly sessionId: string;
+
+  constructor(sessionId: string) {
+    super('session-not-found', `Session not found: ${sessionId}`);
+    this.name = 'SessionNotFoundError';
+    this.sessionId = sessionId;
+  }
+}
+
+export class SessionAlreadyExistsError extends AriError {
+  readonly sessionId: string;
+
+  constructor(sessionId: string) {
+    super('session-already-exists', `Session already exists: ${sessionId}`);
+    this.name = 'SessionAlreadyExistsError';
+    this.sessionId = sessionId;
+  }
+}

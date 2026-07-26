@@ -285,27 +285,33 @@ flows.
 execution (merge semantics are ill-defined).
 
 ### D12 — Session IDs: both minting modes; creation intent always explicit
-**What:** Create: `{ newSession: { id?, userId?, config? } }` — ari mints a UUID if `id`
-absent; caller may supply its own. Resume: `{ sessionId }` — must exist. Unknown ID on
-resume → `SessionNotFoundError`; existing ID on create → `SessionAlreadyExistsError`. The
-authoritative ID is emitted in `turn-started`. Checked against Claude Agent SDK docs: it
-mints IDs and returns them for capture/resume; we support that flow plus caller-supplied
-keys.
+**What:** Create: `createSession({ sessionId?, userId?, config? })` — ari mints a UUID if
+`sessionId` absent; caller may supply its own. Resume: `session(sessionId)` — must exist
+on first operation (`SessionNotFoundError`). Existing ID on create →
+`SessionAlreadyExistsError`. Same options shape for `agent.run` / `complete`
+(`AgentRunOptions = CreateSessionOptions`): omit `sessionId` → create + run; set → resume.
+**Explicit opt-in:** `getOrCreate(sessionId, opts?)` creates when missing and returns a
+bound session when present — caller chose create-if-absent by name. Resume paths must not
+infer create: `session(id)`, `agent.run(msg, { sessionId })` still fail on unknown ids.
 **Why:** Ari-minted matches Claude Code and gives fork natural ID authority; caller-supplied
-lets a consumer use its own keys. The one thing never allowed is *inferred* creation
-("unknown ID? make a fresh one") — that converts a TTL expiry into silent amnesia.
-**Rejected:** get-or-create semantics (masks expiry bugs); ari-minted-only (forces an ID
-round trip on consumers with their own key scheme).
+lets a consumer use its own keys. Silent create on a *resume* call converts TTL expiry into
+amnesia; an explicit `getOrCreate` keeps that choice visible at the call site.
+**Rejected:** Inferred get-or-create on resume APIs (`session(id)` / `run` with sessionId);
+ari-minted-only (forces an ID round trip on consumers with their own key scheme).
 
 ### D13 — `userId`: first-class, opaque
-**What:** Optional named field on session meta. Ari stores and indexes it, never interprets
-it. Auth/ownership enforcement stays in the consuming backend. A general `metadata` bag exists
+**What:** Named field on session meta, always present. Caller may supply it at create; when
+omitted, ari sets `userId` to the session id (guest convention — consumers may treat
+`userId === sessionId` as anonymous). Ari stores and indexes it, never interprets it.
+Auth/ownership enforcement stays in the consuming backend. A general `metadata` bag exists
 alongside.
 **Why:** Future long-term memory keys on *user across sessions*; a named field gives it a
 stable queryable key ("all sessions for user X") instead of convention-digging in a metadata
-bag. Keeping it opaque keeps auth out of ari per the system architecture.
+bag. Keeping it opaque keeps auth out of ari. Defaulting to session id means every session
+has an indexable owner key without forcing callers to invent guest ids.
 **Rejected:** Burying userId in the metadata bag (schema archaeology later); ari-side user
-model (auth belongs to the consuming backend).
+model (auth belongs to the consuming backend); leaving userId absent (forces every querier
+to special-case null).
 
 ### D14 — Config precedence and switching
 **What:** `turn-level override > session config (Redis meta) > agent defaults (code)`.
