@@ -124,14 +124,10 @@ export class Agent {
  * collaborator graph, and returns an {@link Agent}.
  */
 export function createAgent(config: AgentConfig): Agent {
-  validate(config);
+  const defaultModel = resolveDefaultModel(config);
 
   const store = config.store ?? memorySessionStore();
   const lifecycle = new SessionLifecycle(store);
-  const defaultModel = config.models[config.defaultModel];
-  if (defaultModel === undefined) {
-    throw new ConfigError(`defaultModel not registered: ${config.defaultModel}`);
-  }
   const gateway = new ProviderGateway(defaultModel);
   const defaults: SessionConfig = {
     ...(config.instructions !== undefined
@@ -143,13 +139,16 @@ export function createAgent(config: AgentConfig): Agent {
   return new Agent(store, lifecycle, runtime);
 }
 
-function validate(config: AgentConfig): void {
+/** Validates registration and returns the default model instance. */
+function resolveDefaultModel(config: AgentConfig): LanguageModel {
   if (Object.keys(config.models).length === 0) {
     throw new ConfigError('at least one model must be registered');
   }
-  if (!(config.defaultModel in config.models)) {
+  const model = config.models[config.defaultModel];
+  if (model === undefined) {
     throw new ConfigError(
       `defaultModel not registered: ${config.defaultModel}`,
     );
   }
+  return model;
 }
