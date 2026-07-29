@@ -8,6 +8,13 @@
 export { createAgent } from './agent.js';
 export type { Agent, AgentConfig, AgentRunOptions } from './agent.js';
 export { memorySessionStore } from './store/memory.js';
+export { defineTool } from './tools/define-tool.js';
+export type {
+  DefineToolOptions,
+  Tool,
+  ToolContext,
+  ToolEffect,
+} from './tools/define-tool.js';
 export {
   AriError,
   ConfigError,

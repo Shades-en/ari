@@ -21,19 +21,31 @@ export type UserMessageInput = string;
 
 export type MessagePart =
   | { type: 'text'; text: string }
-  | { type: 'reasoning'; text: string };
+  | { type: 'reasoning'; text: string }
+  | {
+      type: 'tool-call';
+      toolCallId: string;
+      toolName: string;
+      input: unknown;
+    }
+  | {
+      type: 'tool-result';
+      toolCallId: string;
+      toolName: string;
+      output: unknown;
+      isError: boolean;
+    };
 
 /**
  * A transcript record. The Transcript is append-only and never rewritten
- * (ADR-0004); the record union grows in later tickets (tool records,
- * compaction markers).
+ * (ADR-0004); the record union grows in later tickets (compaction markers).
  */
 export interface TranscriptMessage {
   kind: 'message';
   id: string;
   turnId: string;
   at: string;
-  role: 'user' | 'assistant';
+  role: 'user' | 'assistant' | 'tool';
   parts: MessagePart[];
 }
 
@@ -44,8 +56,22 @@ export type AriEvent =
   | { type: 'turn-started'; sessionId: string; turnId: string }
   | { type: 'reasoning-delta'; turnId: string; delta: string }
   | { type: 'text-delta'; turnId: string; delta: string }
+  | {
+      type: 'tool-result';
+      turnId: string;
+      toolCallId: string;
+      toolName: string;
+      output: unknown;
+      isError: boolean;
+    }
   | { type: 'step-finished'; turnId: string; stepIndex: number; usage: TokenUsage }
-  | { type: 'turn-finished'; turnId: string; outcome: 'completed'; usage: TokenUsage }
+  | {
+      type: 'turn-finished';
+      turnId: string;
+      outcome: 'completed';
+      usage: TokenUsage;
+      stopReason?: 'max-steps';
+    }
   | { type: 'error'; turnId: string; code: AriErrorCode; message: string };
 
 export interface TurnResult {
@@ -56,6 +82,8 @@ export interface TurnResult {
   /** Accumulated reasoning for the turn; empty when the model produced none. */
   reasoning: string;
   usage: TokenUsage;
+  /** Present when the step cap ended the turn (D16.5) — not an error. */
+  stopReason?: 'max-steps';
 }
 
 /**
@@ -77,6 +105,7 @@ export interface TurnHandle {
 export interface SessionConfig {
   model?: string;
   instructions?: string;
+  maxSteps?: number;
 }
 
 export interface CreateSessionOptions {

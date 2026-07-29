@@ -1,10 +1,18 @@
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 
+/** A tool call the mock model emits in one Step. */
+export interface ScriptedToolCall {
+  toolCallId: string;
+  toolName: string;
+  input: unknown;
+}
+
 /** One scripted model response (one Step's worth of stream chunks). */
 export interface TurnScript {
   reasoning?: string[];
   text?: string[];
+  toolCalls?: ScriptedToolCall[];
   usage?: { input: number; output: number };
   /** Emit an error chunk after the deltas instead of finishing normally. */
   error?: string;
@@ -18,6 +26,7 @@ function buildChunks(script: TurnScript): StreamChunk[] {
   const chunks: StreamChunk[] = [];
   const reasoning = script.reasoning ?? [];
   const text = script.text ?? [];
+  const toolCalls = script.toolCalls ?? [];
   const usage = script.usage ?? { input: 3, output: 10 };
 
   if (reasoning.length > 0) {
@@ -28,11 +37,22 @@ function buildChunks(script: TurnScript): StreamChunk[] {
     chunks.push({ type: 'reasoning-end', id: 'r-1' });
   }
 
-  chunks.push({ type: 'text-start', id: 't-1' });
-  for (const delta of text) {
-    chunks.push({ type: 'text-delta', id: 't-1', delta });
+  if (text.length > 0) {
+    chunks.push({ type: 'text-start', id: 't-1' });
+    for (const delta of text) {
+      chunks.push({ type: 'text-delta', id: 't-1', delta });
+    }
+    chunks.push({ type: 'text-end', id: 't-1' });
   }
-  chunks.push({ type: 'text-end', id: 't-1' });
+
+  for (const call of toolCalls) {
+    chunks.push({
+      type: 'tool-call',
+      toolCallId: call.toolCallId,
+      toolName: call.toolName,
+      input: JSON.stringify(call.input),
+    });
+  }
 
   if (script.error !== undefined) {
     chunks.push({ type: 'error', error: new Error(script.error) });
@@ -41,7 +61,10 @@ function buildChunks(script: TurnScript): StreamChunk[] {
 
   chunks.push({
     type: 'finish',
-    finishReason: { unified: 'stop', raw: undefined },
+    finishReason: {
+      unified: toolCalls.length > 0 ? 'tool-calls' : 'stop',
+      raw: undefined,
+    },
     usage: {
       inputTokens: {
         total: usage.input,

@@ -1,30 +1,40 @@
 import { streamText } from 'ai';
 
-import { AriError } from '../errors.js';
+import { AriError, describeError } from '../errors.js';
 
 import type { TokenUsage, TranscriptRecord } from '../types.js';
-import type { LanguageModel, ModelMessage } from 'ai';
+import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
+
+/** One tool call requested by the model in a Step. */
+export interface StepToolCall {
+  toolCallId: string;
+  toolName: string;
+  input: unknown;
+}
 
 /** What one Step's model call produced, in ari vocabulary. */
 export interface StepOutcome {
   text: string;
   reasoning: string;
   usage: TokenUsage;
+  toolCalls: StepToolCall[];
 }
 
 export interface StepInput {
   instructions?: string;
   records: TranscriptRecord[];
+  tools?: ToolSet;
 }
 
 /**
  * The AI SDK seam (ADR-0001): the only class that talks to `streamText`.
- * Maps provider stream parts to ari deltas via the injected `emit` callbacks,
- * reads model-reported usage (never a bundled tokenizer, D17), and converts
- * provider stream errors into typed AriErrors.
+ * One model call per invocation — ari owns the multi-step loop (manual agent
+ * loop: schema-only tools, execute outside the SDK).
  *
- * The loop always streams (D10): a "complete response" caller is a
- * consumption choice on the handle, never a `generateText` execution mode.
+ * Model placement (revisit in #18): today the default `LanguageModel` is
+ * ctor-fixed. For per-session/turn model switching (and compaction's cheap
+ * model), resolve name → instance upstream and pass `model` on {@link StepInput}
+ * per call — do not keep a single baked instance on the gateway.
  */
 export class ProviderGateway {
   constructor(private readonly model: LanguageModel) {}
@@ -39,9 +49,7 @@ export class ProviderGateway {
       ...(input.instructions !== undefined
         ? { system: input.instructions }
         : {}),
-      // Provider errors are surfaced via the stream's `error` part below and
-      // converted to AriError. This replaces the SDK's default handler (which
-      // logs to the console) so failures aren't double-reported.
+      ...(input.tools !== undefined ? { tools: input.tools } : {}),
       onError: () => {
         // handled via the stream 'error' part
       },
@@ -50,6 +58,7 @@ export class ProviderGateway {
     let text = '';
     let reasoning = '';
     let usage: TokenUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+    const toolCalls: StepToolCall[] = [];
 
     for await (const part of result.stream) {
       switch (part.type) {
@@ -60,6 +69,13 @@ export class ProviderGateway {
         case 'reasoning-delta':
           reasoning += part.text;
           emit.reasoning(part.text);
+          break;
+        case 'tool-call':
+          toolCalls.push({
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            input: part.input,
+          });
           break;
         case 'finish-step':
           usage = mapUsage(part.usage);
@@ -73,25 +89,73 @@ export class ProviderGateway {
       }
     }
 
-    return { text, reasoning, usage };
+    return { text, reasoning, usage, toolCalls };
   }
 }
 
 /**
- * Transcript → Context projection, skeleton form: message records become model
- * messages; assistant reasoning is stored in the Transcript but not re-sent.
- * (Compaction-aware derivation replaces this in the compaction ticket.)
+ * Transcript → Context projection: message records become model messages;
+ * assistant reasoning is stored but not re-sent. Compaction-aware derivation
+ * replaces this in the compaction ticket.
  */
 function toModelMessages(records: TranscriptRecord[]): ModelMessage[] {
-  return records.map((record) => {
-    const content = record.parts
-      .filter((part) => part.type === 'text')
-      .map((part) => part.text)
-      .join('');
-    return record.role === 'user'
-      ? { role: 'user' as const, content }
-      : { role: 'assistant' as const, content };
-  });
+  const messages: ModelMessage[] = [];
+  for (const record of records) {
+    if (record.role === 'user') {
+      messages.push({ role: 'user', content: textContent(record) });
+      continue;
+    }
+    if (record.role === 'assistant') {
+      const content = assistantContent(record);
+      if (content.length > 0) messages.push({ role: 'assistant', content });
+      continue;
+    }
+    messages.push({
+      role: 'tool',
+      content: record.parts
+        .filter((part) => part.type === 'tool-result')
+        .map((part) => ({
+          type: 'tool-result' as const,
+          toolCallId: part.toolCallId,
+          toolName: part.toolName,
+          output: part.isError
+            ? { type: 'error-text' as const, value: String(part.output) }
+            // Transcript `output` is `unknown`; AI SDK wants `JSONValue`.
+            // `as never` is a temporary escape hatch — replace with a real
+            // JSONValue narrow/validate when tool-result serialization lands.
+            : { type: 'json' as const, value: part.output as never },
+        })),
+    });
+  }
+  return messages;
+}
+
+function textContent(record: TranscriptRecord): string {
+  return record.parts
+    .filter((part) => part.type === 'text')
+    .map((part) => part.text)
+    .join('');
+}
+
+type AssistantContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown };
+
+function assistantContent(record: TranscriptRecord): AssistantContentPart[] {
+  const content: AssistantContentPart[] = [];
+  for (const part of record.parts) {
+    if (part.type === 'text' && part.text !== '') {
+      content.push({ type: 'text', text: part.text });
+    } else if (part.type === 'tool-call') {
+      content.push({
+        type: 'tool-call',
+        toolCallId: part.toolCallId,
+        toolName: part.toolName,
+        input: part.input,
+      });
+    }
+  }
+  return content;
 }
 
 function mapUsage(usage: {
@@ -106,8 +170,4 @@ function mapUsage(usage: {
     outputTokens,
     totalTokens: usage.totalTokens ?? inputTokens + outputTokens,
   };
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

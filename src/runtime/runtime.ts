@@ -1,39 +1,62 @@
 import { randomUUID } from 'node:crypto';
 
-import { AriError } from '../errors.js';
+import { AriError, describeError } from '../errors.js';
+import { ProviderGateway } from '../provider/gateway.js';
+import { resolveDefaultModel } from '../provider/resolve-model.js';
+import { ToolRegistry } from '../tools/registry.js';
 
 import { EventChannel } from './event-channel.js';
+import { StepExecutor } from './step-executor.js';
+import { addUsage, zeroUsage } from './token-usage.js';
+import { toUserRecord } from './transcript-records.js';
 import { TranscriptWriter } from './transcript-writer.js';
 
-import type { ProviderGateway } from '../provider/gateway.js';
+import type { RuntimeConfig } from './runtime-config.js';
 import type { SessionStore } from '../store/types.js';
 import type {
-  MessagePart,
   SessionConfig,
-  TranscriptMessage,
   TranscriptRecord,
   TurnHandle,
   TurnResult,
   UserMessageInput,
 } from '../types.js';
 
+const DEFAULT_MAX_STEPS = 25;
+
 /**
- * Agent-scoped loop entry (D28): holds store, provider, agent defaults, and
- * runs the turn. Effective config = session meta over defaults (D14 skeleton;
- * turn-level override arrives with run(msg, config)). Session stays a thin
- * bind — not tools/hooks/models.
+ * Agent-scoped loop entry (D28): store, provider gateway, tools, defaults,
+ * and the turn loop. Builds registries/defaults from {@link RuntimeConfig} at
+ * construction; session selections merge in on `start()` (D14). Gateway lives
+ * here so StepExecutor and later CompactionStrategy share one AI SDK seam.
  */
 export class Runtime {
+  /** Held for StepExecutor today; CompactionStrategy will share it (#19). */
+  private readonly gateway: ProviderGateway;
+  private readonly tools: ToolRegistry;
+  private readonly defaults: SessionConfig;
+  private readonly steps: StepExecutor;
+
   constructor(
     private readonly store: SessionStore,
-    private readonly gateway: ProviderGateway,
-    private readonly defaults: SessionConfig = {},
-  ) {}
+    config: RuntimeConfig,
+  ) {
+    this.tools = new ToolRegistry(config.tools ?? {});
+    this.defaults = {
+      model: config.defaultModel,
+      ...(config.instructions !== undefined
+        ? { instructions: config.instructions }
+        : {}),
+      ...(config.maxSteps !== undefined ? { maxSteps: config.maxSteps } : {}),
+    };
+    this.gateway = new ProviderGateway(
+      resolveDefaultModel(config.models, config.defaultModel),
+    );
+    this.steps = new StepExecutor(this.gateway, this.tools);
+  }
 
   /**
-   * Start a turn for a loaded session transcript. Emits turn-started and
-   * returns the handle synchronously (session.run resolves then, D27); the
-   * step continues asynchronously.
+   * Start a turn. Emits turn-started and returns the handle synchronously
+   * (session.run resolves then, D27); steps continue asynchronously.
    */
   start(
     sessionId: string,
@@ -44,93 +67,95 @@ export class Runtime {
     const turnId = randomUUID();
     const channel = new EventChannel();
     const writer = new TranscriptWriter(this.store, sessionId);
-    const config: SessionConfig = { ...this.defaults, ...sessionConfig };
+    // Effective session config = agent defaults ◃ session selections (D14).
+    const effectiveSessionConfig: SessionConfig = {
+      ...this.defaults,
+      ...sessionConfig,
+    };
+    const abort = new AbortController();
 
     const userRecord = toUserRecord(message, turnId);
-    const contextRecords = [...records, userRecord];
-
     channel.emit({ type: 'turn-started', sessionId, turnId });
     writer.beginUserPersist(userRecord);
 
-    const result = this.runStep(
+    const result = this.runTurn(
       sessionId,
       turnId,
       channel,
       writer,
-      contextRecords,
-      config,
+      [...records, userRecord],
+      effectiveSessionConfig,
+      abort.signal,
     );
-    // `result` must reject for await-ers, but an ignored rejection must never
-    // crash the process (handle invariant, class-diagram.md).
     result.catch(() => undefined);
 
     return { turnId, events: channel.events, result };
   }
 
-  private async runStep(
+  private async runTurn(
     sessionId: string,
     turnId: string,
     channel: EventChannel,
     writer: TranscriptWriter,
     contextRecords: TranscriptRecord[],
-    config: SessionConfig,
+    effectiveSessionConfig: SessionConfig,
+    abortSignal: AbortSignal,
   ): Promise<TurnResult> {
+    const maxSteps = effectiveSessionConfig.maxSteps ?? DEFAULT_MAX_STEPS;
+    const providerTools = this.tools.toProviderTools();
+    let text = '';
+    let reasoning = '';
+    let usage = zeroUsage();
+    const context = [...contextRecords];
+
     try {
-      const outcome = await this.gateway.streamStep(
-        {
-          records: contextRecords,
-          ...(config.instructions !== undefined
-            ? { instructions: config.instructions }
-            : {}),
-        },
-        {
-          text: (delta) => {
-            channel.emit({ type: 'text-delta', turnId, delta });
-          },
-          reasoning: (delta) => {
-            channel.emit({ type: 'reasoning-delta', turnId, delta });
-          },
-        },
-      );
+      for (let stepIndex = 0; stepIndex < maxSteps; stepIndex++) {
+        const step = await this.steps.run(
+          turnId,
+          channel,
+          writer,
+          context,
+          effectiveSessionConfig,
+          providerTools,
+          { sessionId, turnId, abortSignal },
+          stepIndex,
+        );
+        text = step.text;
+        if (step.reasoning !== '') reasoning = step.reasoning;
+        usage = addUsage(usage, step.usage);
 
-      const parts: MessagePart[] = [];
-      if (outcome.reasoning !== '') {
-        parts.push({ type: 'reasoning', text: outcome.reasoning });
+        if (!step.hadTools) {
+          return finish(channel, {
+            sessionId,
+            turnId,
+            outcome: 'completed',
+            text,
+            reasoning,
+            usage,
+          });
+        }
+        if (stepIndex === maxSteps - 1) {
+          return finish(channel, {
+            sessionId,
+            turnId,
+            outcome: 'completed',
+            text,
+            reasoning,
+            usage,
+            stopReason: 'max-steps',
+          });
+        }
       }
-      parts.push({ type: 'text', text: outcome.text });
 
-      const assistantRecord: TranscriptMessage = {
-        kind: 'message',
-        id: randomUUID(),
-        turnId,
-        at: new Date().toISOString(),
-        role: 'assistant',
-        parts,
-      };
-      await writer.appendStep([assistantRecord], outcome.usage);
-
-      channel.emit({
-        type: 'step-finished',
-        turnId,
-        stepIndex: 0,
-        usage: outcome.usage,
-      });
-      channel.emit({
-        type: 'turn-finished',
-        turnId,
-        outcome: 'completed',
-        usage: outcome.usage,
-      });
-      channel.close();
-
-      return {
+      return finish(channel, {
         sessionId,
         turnId,
         outcome: 'completed',
-        text: outcome.text,
-        reasoning: outcome.reasoning,
-        usage: outcome.usage,
-      };
+        text,
+        reasoning,
+        usage,
+        stopReason: 'max-steps',
+      });
     } catch (error) {
       const ariError =
         error instanceof AriError
@@ -151,20 +176,16 @@ export class Runtime {
   }
 }
 
-function toUserRecord(
-  message: UserMessageInput,
-  turnId: string,
-): TranscriptMessage {
-  return {
-    kind: 'message',
-    id: randomUUID(),
-    turnId,
-    at: new Date().toISOString(),
-    role: 'user',
-    parts: [{ type: 'text', text: message }],
-  };
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function finish(channel: EventChannel, result: TurnResult): TurnResult {
+  channel.emit({
+    type: 'turn-finished',
+    turnId: result.turnId,
+    outcome: 'completed',
+    usage: result.usage,
+    ...(result.stopReason !== undefined
+      ? { stopReason: result.stopReason }
+      : {}),
+  });
+  channel.close();
+  return result;
 }

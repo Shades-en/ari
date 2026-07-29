@@ -31,7 +31,7 @@ export interface AgentConfig {
   store?: SessionStore;                        // default: memorySessionStore()
   instructions?: string | PromptRef;
   prompts?: Record<string, PromptTemplate>;
-  tools?: Record<string, Tool>;                // via defineTool(); effect defaults 'write'
+  tools?: Record<string, Tool>;                // via defineTool(); name = record key (D29)
   hooks?: Hooks;                               // 8 points (D11)
   maxSteps?: number;                           // 25
   compaction?: { threshold?: number; verbatimTail?: number; model?: string /* name */ };
@@ -39,12 +39,16 @@ export interface AgentConfig {
   onEvent?: (e: AriEvent) => void;             // agent-wide fire-and-forget tap (D21)
 }
 
+/**
+ * Register a tool (D29). Schema-first — FlexibleSchema (Zod / Valibot /
+ * jsonSchema / …). effect defaults 'write' (D9). One spelling: object form.
+ */
 export function defineTool<In>(def: {
   description: string;
-  input: StandardSchema<In>;
-  effect?: 'read' | 'write' | 'destructive';   // default 'write' (D9)
-  execute(input: In, ctx: ToolContext): Promise<unknown>;
-}): Tool;
+  input: FlexibleSchema<In>;                   // AI SDK FlexibleSchema (not Zod-hard)
+  effect?: 'read' | 'write' | 'destructive';
+  execute(input: In, ctx: ToolContext): unknown;  // sync or Promise — normalized
+}): Tool<In>;
 
 // ── the Agent: session factory + binder (D25) ────────────────────────────
 // Class (like Session). Construct via createAgent — thin ctor holds store /
@@ -537,6 +541,28 @@ Agent methods and reopens D25's rejected shapes); `new Agent(config)` as the pub
 the same collaborators Runtime already holds; baking agent defaults into session meta at
 create (freezes defaults into the store, couples session data to the creating agent, breaks
 “same store, different agent” binding).
+
+### D29 — Tool definition: schema-first progressive API (TypeScript camp)
+**What:** Tools register via `defineTool` into `AgentConfig.tools: Record<string, Tool>`
+(name = record key). Every tool requires `description` + runtime `input` schema
+(`FlexibleSchema` — Zod / Valibot / `jsonSchema` / …) + `execute` in a single object
+form: `{ description, input, effect?, execute }`. `effect` defaults to `write` (D9).
+Zod is the recommended consumer schema library but **not** a hard dependency of
+`ari`. Future knobs (approval, etc.) grow as optional fields on the same helper or on
+existing seams (D11) — not a second tool DSL.
+**Why:** Survey of agent frameworks ([research note](../research/tool-definition-apis.md))
+shows two camps: Python frameworks (ADK, Agno, OpenAI Agents Python) accept bare
+functions because they introspect signatures/docstrings at runtime; TypeScript peers
+(Claude Agent SDK, OpenCode, OpenAI Agents JS, Mastra, AI SDK) always require an
+explicit schema because TS erases types. ari is TypeScript and already on AI SDK —
+Camp B is the honest fit. One object-form helper matches that mainstream (no competing
+spellings). Record-key names avoid a redundant `name`/`id` field.
+**Rejected:** Bare `tools: { multiply: (a, b) => … }` with inferred schema (no runtime
+types); generic `{ input: string }` schemas for all bare functions (weak model guidance);
+making Zod a hard dependency of the package (FlexibleSchema already accepts multiple
+libraries); a function-first `defineTool(fn, options)` overload (two ways to say the
+same thing without a capability difference); a separate “simple tools” vs “full tools”
+API surface.
 
 ---
 

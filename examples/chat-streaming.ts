@@ -13,7 +13,7 @@ import { createInterface } from 'node:readline/promises';
 import { createOpenAI } from '@ai-sdk/openai';
 import { wrapLanguageModel } from 'ai';
 
-import { createAgent, memorySessionStore } from '../src/index.js';
+import { createAgent, memorySessionStore } from 'ari';
 
 const DIM = '\x1b[2m';
 const RESET = '\x1b[0m';

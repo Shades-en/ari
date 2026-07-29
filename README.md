@@ -12,11 +12,11 @@ pnpm install
 
 | Command | Description |
 | --- | --- |
-| `pnpm dev` | Run with `tsx` (no compile step) |
 | `pnpm build` | Emit `dist/` |
 | `pnpm typecheck` | Strict typecheck |
 | `pnpm lint` | ESLint |
 | `pnpm test` | Vitest |
+| `pnpm example examples/…` | Build, then run an example (imports `ari` from `dist/`) |
 
 ## Stack
 
