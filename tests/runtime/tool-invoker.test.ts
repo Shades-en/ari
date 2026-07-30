@@ -31,7 +31,7 @@ describe('ToolInvoker output JSON sanitization', () => {
       }),
     );
 
-    const [result] = await invoker.invokeAll(
+    const [result] = await invoker.invokeWave(
       [{ toolCallId: 'c1', toolName: 'ok', input: {} }],
       ctx(),
     );
@@ -58,7 +58,7 @@ describe('ToolInvoker output JSON sanitization', () => {
       }),
     );
 
-    const [result] = await invoker.invokeAll(
+    const [result] = await invoker.invokeWave(
       [{ toolCallId: 'c1', toolName: 'cycle', input: {} }],
       ctx(),
     );
@@ -83,7 +83,7 @@ describe('ToolInvoker output JSON sanitization', () => {
       }),
     );
 
-    const results = await invoker.invokeAll(
+    const results = await invoker.invokeWave(
       [
         { toolCallId: 'c1', toolName: 'undef', input: {} },
         { toolCallId: 'c2', toolName: 'big', input: {} },

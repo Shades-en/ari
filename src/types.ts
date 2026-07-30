@@ -9,6 +9,9 @@ import type { AriErrorCode } from './errors.js';
  * (design: class-diagram.md D20/D25/D27).
  */
 
+/** Side-effect class for wave scheduling (D9). */
+export type ToolEffect = 'read' | 'write' | 'destructive';
+
 /** Token usage in ari's own vocabulary, mapped from model-reported usage (D17). */
 export interface TokenUsage {
   inputTokens: number;
@@ -86,6 +89,15 @@ export type AriEvent =
   | { type: 'turn-started'; sessionId: string; turnId: string }
   | { type: 'reasoning-delta'; turnId: string; delta: string }
   | { type: 'text-delta'; turnId: string; delta: string }
+  | {
+      type: 'tool-wave-started';
+      turnId: string;
+      calls: {
+        toolCallId: string;
+        toolName: string;
+        effect: ToolEffect;
+      }[];
+    }
   | {
       type: 'tool-result';
       turnId: string;

@@ -1,7 +1,9 @@
 import { ToolInvoker, toToolResultParts } from './tool-invoker.js';
 import { toAssistantRecord, toToolRecord } from './transcript-records.js';
+import { WaveScheduler, WaveValidator } from './wave-scheduler.js';
 
 import type { EventChannel } from './event-channel.js';
+import type { ToolInvocation } from './tool-invoker.js';
 import type { TranscriptWriter } from './transcript-writer.js';
 import type { ProviderGateway } from '../provider/gateway.js';
 import type { ToolContext } from '../tools/define-tool.js';
@@ -20,13 +22,15 @@ export interface StepResult {
   hadTools: boolean;
 }
 
-/** One Step: model stream → sequential tools → persist → step-finished. */
+/** One Step: model stream → tool waves (D9) → persist → step-finished. */
 export class StepExecutor {
   private readonly invoker: ToolInvoker;
+  private readonly scheduler = new WaveScheduler();
+  private readonly validator = new WaveValidator();
 
   constructor(
     private readonly gateway: ProviderGateway,
-    tools: ToolRegistry,
+    private readonly tools: ToolRegistry,
   ) {
     this.invoker = new ToolInvoker(tools);
   }
@@ -66,17 +70,37 @@ export class StepExecutor {
     context.push(assistantRecord);
 
     if (outcome.toolCalls.length > 0) {
-      const results = await this.invoker.invokeAll(outcome.toolCalls, toolCtx);
-      for (const result of results) {
+      const waves = this.scheduler.schedule(
+        outcome.toolCalls,
+        (name) => this.tools.get(name)?.effect ?? 'write',
+      );
+      this.validator.assertValid(outcome.toolCalls, waves);
+
+      const results: ToolInvocation[] = [];
+      for (const wave of waves) {
         channel.emit({
-          type: 'tool-result',
+          type: 'tool-wave-started',
           turnId,
-          toolCallId: result.toolCallId,
-          toolName: result.toolName,
-          output: result.output,
-          isError: result.isError,
+          calls: wave.calls.map((call) => ({
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            effect: call.effect,
+          })),
         });
+        const waveResults = await this.invoker.invokeWave(wave.calls, toolCtx);
+        results.push(...waveResults);
+        for (const result of waveResults) {
+          channel.emit({
+            type: 'tool-result',
+            turnId,
+            toolCallId: result.toolCallId,
+            toolName: result.toolName,
+            output: result.output,
+            isError: result.isError,
+          });
+        }
       }
+
       const toolRecord = toToolRecord(turnId, toToolResultParts(results));
       stepRecords.push(toolRecord);
       context.push(toolRecord);

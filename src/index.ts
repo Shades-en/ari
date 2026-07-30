@@ -13,7 +13,6 @@ export type {
   DefineToolOptions,
   Tool,
   ToolContext,
-  ToolEffect,
 } from './tools/define-tool.js';
 export {
   AriError,
@@ -33,6 +32,7 @@ export type {
   SessionConfig,
   TokenUsage,
   ToolCallPart,
+  ToolEffect,
   ToolMessage,
   ToolResultPart,
   TranscriptMessage,

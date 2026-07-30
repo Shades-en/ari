@@ -63,6 +63,7 @@ describe('multi-step turns: sequential tool execution', () => {
 
     expect(events.map((event) => event.type)).toEqual([
       'turn-started',
+      'tool-wave-started',
       'tool-result',
       'step-finished',
       'text-delta',
