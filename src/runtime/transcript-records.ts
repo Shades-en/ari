@@ -1,21 +1,18 @@
 import { randomUUID } from 'node:crypto';
 
 import type {
-  MessagePart,
-  TranscriptMessage,
+  AssistantMessage,
+  AssistantMessagePart,
+  ToolMessage,
+  ToolResultPart,
+  UserMessage,
   UserMessageInput,
 } from '../types.js';
-
-type AssistantPart = Extract<
-  MessagePart,
-  { type: 'text' | 'reasoning' | 'tool-call' }
->;
-type ToolResultPart = Extract<MessagePart, { type: 'tool-result' }>;
 
 export function toUserRecord(
   message: UserMessageInput,
   turnId: string,
-): TranscriptMessage {
+): UserMessage {
   return {
     kind: 'message',
     id: randomUUID(),
@@ -37,8 +34,8 @@ export function toAssistantRecord(
       input: unknown;
     }[];
   },
-): TranscriptMessage {
-  const parts: AssistantPart[] = [];
+): AssistantMessage {
+  const parts: AssistantMessagePart[] = [];
   if (outcome.reasoning !== '') {
     parts.push({ type: 'reasoning', text: outcome.reasoning });
   }
@@ -66,7 +63,7 @@ export function toAssistantRecord(
 export function toToolRecord(
   turnId: string,
   parts: ToolResultPart[],
-): TranscriptMessage {
+): ToolMessage {
   return {
     kind: 'message',
     id: randomUUID(),

@@ -26,14 +26,20 @@ export type { AriErrorCode } from './errors.js';
 export type { Session } from './session/session.js';
 export type {
   AriEvent,
+  AssistantMessage,
+  AssistantMessagePart,
   CreateSessionOptions,
   MessagePart,
   SessionConfig,
   TokenUsage,
+  ToolCallPart,
+  ToolMessage,
+  ToolResultPart,
   TranscriptMessage,
   TranscriptRecord,
   TurnHandle,
   TurnResult,
+  UserMessage,
   UserMessageInput,
 } from './types.js';
 export type {

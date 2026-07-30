@@ -3,7 +3,7 @@ import { asJsonValue } from '../utils.js';
 
 import type { ToolContext } from '../tools/define-tool.js';
 import type { ToolRegistry } from '../tools/registry.js';
-import type { MessagePart } from '../types.js';
+import type { ToolResultPart } from '../types.js';
 
 export interface ToolCallRequest {
   toolCallId: string;
@@ -79,7 +79,7 @@ export class ToolInvoker {
 
 export function toToolResultParts(
   results: ToolInvocation[],
-): Extract<MessagePart, { type: 'tool-result' }>[] {
+): ToolResultPart[] {
   return results.map((result) => ({
     type: 'tool-result' as const,
     toolCallId: result.toolCallId,
