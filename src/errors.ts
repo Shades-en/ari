@@ -49,3 +49,8 @@ export class SessionAlreadyExistsError extends AriError {
     this.sessionId = sessionId;
   }
 }
+
+/** Stable string for unknown thrown values (provider / tool / wrap paths). */
+export function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

@@ -4,7 +4,12 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "node_modules/**", "eslint.config.js", "vitest.config.ts"],
+    ignores: [
+      "dist/**",
+      "node_modules/**",
+      "eslint.config.js",
+      "vitest.config.ts",
+    ],
   },
   eslint.configs.recommended,
   ...tseslint.configs.strictTypeChecked,

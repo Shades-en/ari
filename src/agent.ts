@@ -1,14 +1,13 @@
-import { ConfigError, SessionAlreadyExistsError } from './errors.js';
-import { ProviderGateway } from './provider/gateway.js';
+import { SessionAlreadyExistsError } from './errors.js';
 import { Runtime } from './runtime/runtime.js';
 import { SessionLifecycle } from './session/lifecycle.js';
 import { Session } from './session/session.js';
 import { memorySessionStore } from './store/memory.js';
 
 import type { SessionStore } from './store/types.js';
+import type { Tool } from './tools/define-tool.js';
 import type {
   CreateSessionOptions,
-  SessionConfig,
   TurnHandle,
   TurnResult,
   UserMessageInput,
@@ -18,8 +17,8 @@ import type { LanguageModel } from 'ai';
 /**
  * Agent construction config. Models are registered BY NAME — sessions store
  * names (data), code holds instances (D14/D20). `LanguageModel` is the one
- * external type on the surface (ADR-0001). Serializable defaults
- * (`instructions`, later model name / params) merge under session config at
+ * external type on the surface (ADR-0001). Tools are code-registered here via
+ * `defineTool` (D14). Serializable defaults merge under session config at
  * turn start (D14).
  */
 export interface AgentConfig {
@@ -27,6 +26,9 @@ export interface AgentConfig {
   defaultModel: string;
   store?: SessionStore;
   instructions?: string;
+  tools?: Record<string, Tool>;
+  /** Per-turn step cap; default 25 (D16.5 runaway guard). */
+  maxSteps?: number;
 }
 
 /**
@@ -120,35 +122,21 @@ export class Agent {
 }
 
 /**
- * Public factory (D20/D25): validates registration once, wires the
- * collaborator graph, and returns an {@link Agent}.
+ * Public factory (D20/D25): wires store + lifecycle + Runtime and returns an
+ * {@link Agent}. Registries, defaults, and gateway resolve inside Runtime.
  */
 export function createAgent(config: AgentConfig): Agent {
-  const defaultModel = resolveDefaultModel(config);
-
   const store = config.store ?? memorySessionStore();
   const lifecycle = new SessionLifecycle(store);
-  const gateway = new ProviderGateway(defaultModel);
-  const defaults: SessionConfig = {
+  const runtime = new Runtime(store, {
+    models: config.models,
+    defaultModel: config.defaultModel,
+    ...(config.tools !== undefined ? { tools: config.tools } : {}),
     ...(config.instructions !== undefined
       ? { instructions: config.instructions }
       : {}),
-  };
-  const runtime = new Runtime(store, gateway, defaults);
+    ...(config.maxSteps !== undefined ? { maxSteps: config.maxSteps } : {}),
+  });
 
   return new Agent(store, lifecycle, runtime);
-}
-
-/** Validates registration and returns the default model instance. */
-function resolveDefaultModel(config: AgentConfig): LanguageModel {
-  if (Object.keys(config.models).length === 0) {
-    throw new ConfigError('at least one model must be registered');
-  }
-  const model = config.models[config.defaultModel];
-  if (model === undefined) {
-    throw new ConfigError(
-      `defaultModel not registered: ${config.defaultModel}`,
-    );
-  }
-  return model;
 }

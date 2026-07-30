@@ -8,6 +8,13 @@
 export { createAgent } from './agent.js';
 export type { Agent, AgentConfig, AgentRunOptions } from './agent.js';
 export { memorySessionStore } from './store/memory.js';
+export { defineTool } from './tools/define-tool.js';
+export type {
+  DefineToolOptions,
+  Tool,
+  ToolContext,
+  ToolEffect,
+} from './tools/define-tool.js';
 export {
   AriError,
   ConfigError,
@@ -19,14 +26,20 @@ export type { AriErrorCode } from './errors.js';
 export type { Session } from './session/session.js';
 export type {
   AriEvent,
+  AssistantMessage,
+  AssistantMessagePart,
   CreateSessionOptions,
   MessagePart,
   SessionConfig,
   TokenUsage,
+  ToolCallPart,
+  ToolMessage,
+  ToolResultPart,
   TranscriptMessage,
   TranscriptRecord,
   TurnHandle,
   TurnResult,
+  UserMessage,
   UserMessageInput,
 } from './types.js';
 export type {

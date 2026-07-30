@@ -19,23 +19,65 @@ export interface TokenUsage {
 /** User turn input. Widens later when richer input (parts, attachments) lands. */
 export type UserMessageInput = string;
 
-export type MessagePart =
-  | { type: 'text'; text: string }
-  | { type: 'reasoning'; text: string };
+export interface TextPart {
+  type: 'text';
+  text: string;
+}
+export interface ReasoningPart {
+  type: 'reasoning';
+  text: string;
+}
+export interface ToolCallPart {
+  type: 'tool-call';
+  toolCallId: string;
+  toolName: string;
+  input: unknown;
+}
+export interface ToolResultPart {
+  type: 'tool-result';
+  toolCallId: string;
+  toolName: string;
+  output: unknown;
+  isError: boolean;
+}
 
-/**
- * A transcript record. The Transcript is append-only and never rewritten
- * (ADR-0004); the record union grows in later tickets (tool records,
- * compaction markers).
- */
-export interface TranscriptMessage {
+/** All part kinds; prefer role-specific part unions on message variants. */
+export type MessagePart =
+  | TextPart
+  | ReasoningPart
+  | ToolCallPart
+  | ToolResultPart;
+
+/** Parts an assistant transcript row may carry. */
+export type AssistantMessagePart = TextPart | ReasoningPart | ToolCallPart;
+
+interface TranscriptMessageBase {
   kind: 'message';
   id: string;
   turnId: string;
   at: string;
-  role: 'user' | 'assistant';
-  parts: MessagePart[];
 }
+
+export interface UserMessage extends TranscriptMessageBase {
+  role: 'user';
+  parts: TextPart[];
+}
+
+export interface AssistantMessage extends TranscriptMessageBase {
+  role: 'assistant';
+  parts: AssistantMessagePart[];
+}
+
+export interface ToolMessage extends TranscriptMessageBase {
+  role: 'tool';
+  parts: ToolResultPart[];
+}
+
+/**
+ * Role-discriminated transcript message. The record union grows later with
+ * compaction markers (`kind`), orthogonal to this `role` split.
+ */
+export type TranscriptMessage = UserMessage | AssistantMessage | ToolMessage;
 
 export type TranscriptRecord = TranscriptMessage;
 
@@ -44,8 +86,22 @@ export type AriEvent =
   | { type: 'turn-started'; sessionId: string; turnId: string }
   | { type: 'reasoning-delta'; turnId: string; delta: string }
   | { type: 'text-delta'; turnId: string; delta: string }
+  | {
+      type: 'tool-result';
+      turnId: string;
+      toolCallId: string;
+      toolName: string;
+      output: unknown;
+      isError: boolean;
+    }
   | { type: 'step-finished'; turnId: string; stepIndex: number; usage: TokenUsage }
-  | { type: 'turn-finished'; turnId: string; outcome: 'completed'; usage: TokenUsage }
+  | {
+      type: 'turn-finished';
+      turnId: string;
+      outcome: 'completed';
+      usage: TokenUsage;
+      stopReason?: 'max-steps';
+    }
   | { type: 'error'; turnId: string; code: AriErrorCode; message: string };
 
 export interface TurnResult {
@@ -56,6 +112,8 @@ export interface TurnResult {
   /** Accumulated reasoning for the turn; empty when the model produced none. */
   reasoning: string;
   usage: TokenUsage;
+  /** Present when the step cap ended the turn (D16.5) — not an error. */
+  stopReason?: 'max-steps';
 }
 
 /**
@@ -77,6 +135,7 @@ export interface TurnHandle {
 export interface SessionConfig {
   model?: string;
   instructions?: string;
+  maxSteps?: number;
 }
 
 export interface CreateSessionOptions {

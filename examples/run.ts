@@ -8,7 +8,7 @@
  */
 import { createOpenAI } from '@ai-sdk/openai';
 
-import { createAgent, memorySessionStore } from '../src/index.js';
+import { createAgent, memorySessionStore } from 'ari';
 
 const modelId = process.env['ARI_EXAMPLE_MODEL'] ?? 'gpt-5.4-mini';
 const openai = createOpenAI();
