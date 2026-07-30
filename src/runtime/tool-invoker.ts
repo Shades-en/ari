@@ -19,12 +19,21 @@ export interface ToolInvocation {
 }
 
 /**
- * Sequential tool execution for one step (waves ticket adds scheduling).
- * Throws from `execute` become `isError` results — never fail the turn (D16.1).
+ * Invokes tools for one step. Throws from `execute` become `isError` results —
+ * never fail the turn (D16.1). Wave scheduling (D9) lives in StepExecutor.
  */
 export class ToolInvoker {
   constructor(private readonly registry: ToolRegistry) {}
 
+  /** Run one wave — parallel for multi-call read waves, else a single call. */
+  async invokeWave(
+    calls: ToolCallRequest[],
+    ctx: ToolContext,
+  ): Promise<ToolInvocation[]> {
+    return Promise.all(calls.map((call) => this.invokeOne(call, ctx)));
+  }
+
+  /** Sequential fallback used by unit tests and non-wave callers. */
   async invokeAll(
     calls: ToolCallRequest[],
     ctx: ToolContext,

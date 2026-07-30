@@ -1,13 +1,13 @@
 /**
  * STREAMING + TOOLS example — interactive, multi-turn REPL.
  *
- * Same event loop as chat-streaming, plus `tool-result` lines when the model
- * calls registered tools. Tools run sequentially inside the turn (issue #13).
- * Schemas use Zod (recommended consumer path, D29) — not a hard ari dependency.
+ * Same event loop as chat-streaming, plus wave-aware tool execution (D9 / #14):
+ * consecutive `read` tools run in parallel; `write` / `destructive` are barriers.
+ * Watch `[wave …]` lines to see the grouping. Schemas use Zod (D29).
  *
  *   OPENAI_API_KEY=… pnpm example examples/chat-tools.ts
  *
- * Try: "What's 17 * 4, and what time is it in UTC?"
+ * Try: "Multiply 17*4 and 9*3, note the products under 'math', then clear notes."
  * `exit` or Ctrl+D quits. Needs OPENAI_API_KEY (e.g. via examples/.env).
  */
 import { createInterface } from 'node:readline/promises';
@@ -23,17 +23,25 @@ import {
 
 const DIM = '\x1b[2m';
 const CYAN = '\x1b[36m';
+const YELLOW = '\x1b[33m';
 const RESET = '\x1b[0m';
 
 const modelId = process.env['ARI_EXAMPLE_MODEL'] ?? 'gpt-5.4-mini';
 const openai = createOpenAI();
+
+/** In-memory scratchpad — mutated by write / destructive tools below. */
+const notes = new Map<string, string>();
 
 const agent = createAgent({
   models: { main: openai(modelId) },
   defaultModel: 'main',
   store: memorySessionStore(),
   instructions:
-    'You are a concise assistant. Use tools when they help answer accurately.',
+    'You are a concise assistant. Use tools when they help. When several ' +
+    'read-only lookups are independent, request them together in the same ' +
+    'step (multiple tool calls at once) instead of one-at-a-time. Mutating ' +
+    'tools run alone — call them after the reads they depend on, still in ' +
+    'as few steps as the dependencies allow.',
   tools: {
     multiply: defineTool({
       description: 'Multiply two numbers.',
@@ -50,12 +58,43 @@ const agent = createAgent({
       effect: 'read',
       execute: () => ({ iso: new Date().toISOString() }),
     }),
+    listNotes: defineTool({
+      description: 'List all notes currently stored in the scratchpad.',
+      input: z.object({}),
+      effect: 'read',
+      execute: () => ({
+        notes: Object.fromEntries(notes.entries()),
+      }),
+    }),
+    setNote: defineTool({
+      description: 'Write or overwrite a note in the scratchpad by key.',
+      input: z.object({
+        key: z.string().describe('Note key'),
+        value: z.string().describe('Note value'),
+      }),
+      effect: 'write',
+      execute: ({ key, value }) => {
+        notes.set(key, value);
+        return { key, value, stored: true };
+      },
+    }),
+    clearNotes: defineTool({
+      description: 'Irreversibly delete every note in the scratchpad.',
+      input: z.object({}),
+      effect: 'destructive',
+      execute: () => {
+        const cleared = notes.size;
+        notes.clear();
+        return { cleared };
+      },
+    }),
   },
 });
 
 const session = await agent.createSession();
 console.log(
-  `example: session ${session.id}, model ${modelId} — tools: multiply, utcNow\n`,
+  `example: session ${session.id}, model ${modelId}\n` +
+    `tools: multiply/utcNow/listNotes (read), setNote (write), clearNotes (destructive)\n`,
 );
 
 const readline = createInterface({
@@ -83,6 +122,17 @@ for (;;) {
         }
         process.stdout.write(event.delta);
         break;
+      case 'tool-wave-started': {
+        if (needNewline) {
+          process.stdout.write('\n');
+          needNewline = false;
+        }
+        const members = event.calls
+          .map((call) => `${call.toolName}:${call.effect}`)
+          .join(', ');
+        process.stdout.write(`${YELLOW}[wave ${members}]${RESET}\n`);
+        break;
+      }
       case 'tool-result': {
         if (needNewline) {
           process.stdout.write('\n');

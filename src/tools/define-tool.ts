@@ -1,7 +1,5 @@
+import type { ToolEffect } from '../types.js';
 import type { FlexibleSchema } from 'ai';
-
-/** Side-effect class for wave scheduling (D9). Unused until the waves ticket. */
-export type ToolEffect = 'read' | 'write' | 'destructive';
 
 /**
  * Context passed to every tool `execute` (session/turn identity + abort).
