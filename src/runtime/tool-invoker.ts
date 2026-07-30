@@ -1,4 +1,5 @@
 import { describeError } from '../errors.js';
+import { asJsonValue } from '../utils.js';
 
 import type { ToolContext } from '../tools/define-tool.js';
 import type { ToolRegistry } from '../tools/registry.js';
@@ -49,11 +50,20 @@ export class ToolInvoker {
       };
     }
     try {
-      const output = await tool.execute(call.input, ctx);
+      const raw = await tool.execute(call.input, ctx);
+      const json = asJsonValue(raw);
+      if (!json.ok) {
+        return {
+          toolCallId: call.toolCallId,
+          toolName: call.toolName,
+          output: json.message,
+          isError: true,
+        };
+      }
       return {
         toolCallId: call.toolCallId,
         toolName: call.toolName,
-        output,
+        output: json.value,
         isError: false,
       };
     } catch (error) {

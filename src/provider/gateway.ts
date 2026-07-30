@@ -1,8 +1,10 @@
 import { streamText } from 'ai';
 
 import { AriError, describeError } from '../errors.js';
+import { asJsonValue } from '../utils.js';
 
-import type { TokenUsage, TranscriptRecord } from '../types.js';
+import type { MessagePart, TokenUsage, TranscriptRecord } from '../types.js';
+import type { JsonValue } from '../utils.js';
 import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
 
 /** One tool call requested by the model in a Step. */
@@ -118,16 +120,27 @@ function toModelMessages(records: TranscriptRecord[]): ModelMessage[] {
           type: 'tool-result' as const,
           toolCallId: part.toolCallId,
           toolName: part.toolName,
-          output: part.isError
-            ? { type: 'error-text' as const, value: String(part.output) }
-            // Transcript `output` is `unknown`; AI SDK wants `JSONValue`.
-            // `as never` is a temporary escape hatch — replace with a real
-            // JSONValue narrow/validate when tool-result serialization lands.
-            : { type: 'json' as const, value: part.output as never },
+          output: toolResultOutput(part),
         })),
     });
   }
   return messages;
+}
+
+function toolResultOutput(
+  part: Extract<MessagePart, { type: 'tool-result' }>,
+):
+  | { type: 'error-text'; value: string }
+  | { type: 'json'; value: JsonValue } {
+  if (part.isError) {
+    return { type: 'error-text', value: String(part.output) };
+  }
+  // Defense in depth for rehydrated transcripts that skipped ToolInvoker.
+  const json = asJsonValue(part.output);
+  if (!json.ok) {
+    return { type: 'error-text', value: json.message };
+  }
+  return { type: 'json', value: json.value };
 }
 
 function textContent(record: TranscriptRecord): string {
