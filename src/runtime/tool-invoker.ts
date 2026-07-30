@@ -33,18 +33,6 @@ export class ToolInvoker {
     return Promise.all(calls.map((call) => this.invokeOne(call, ctx)));
   }
 
-  /** Sequential fallback used by unit tests and non-wave callers. */
-  async invokeAll(
-    calls: ToolCallRequest[],
-    ctx: ToolContext,
-  ): Promise<ToolInvocation[]> {
-    const results: ToolInvocation[] = [];
-    for (const call of calls) {
-      results.push(await this.invokeOne(call, ctx));
-    }
-    return results;
-  }
-
   private async invokeOne(
     call: ToolCallRequest,
     ctx: ToolContext,
