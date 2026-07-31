@@ -7,10 +7,12 @@
  * `AriError` with code `provider-failure`.
  */
 export type AriErrorCode =
+  | 'agent-closed'
   | 'config-invalid'
   | 'events-already-consumed'
   | 'provider-failure'
   | 'session-already-exists'
+  | 'session-busy'
   | 'session-not-found';
 
 export class AriError extends Error {
@@ -47,6 +49,28 @@ export class SessionAlreadyExistsError extends AriError {
     super('session-already-exists', `Session already exists: ${sessionId}`);
     this.name = 'SessionAlreadyExistsError';
     this.sessionId = sessionId;
+  }
+}
+
+/** One running turn per session (ADR-0002) — a second `run` while busy. */
+export class SessionBusyError extends AriError {
+  readonly sessionId: string;
+
+  constructor(sessionId: string) {
+    super(
+      'session-busy',
+      `Session already has a running turn: ${sessionId}`,
+    );
+    this.name = 'SessionBusyError';
+    this.sessionId = sessionId;
+  }
+}
+
+/** `run` / `complete` after {@link Agent.close}. */
+export class AgentClosedError extends AriError {
+  constructor() {
+    super('agent-closed', 'Agent is closed and no longer accepts turns');
+    this.name = 'AgentClosedError';
   }
 }
 

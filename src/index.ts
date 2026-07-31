@@ -15,9 +15,11 @@ export type {
   ToolContext,
 } from './tools/define-tool.js';
 export {
+  AgentClosedError,
   AriError,
   ConfigError,
   SessionAlreadyExistsError,
+  SessionBusyError,
   SessionNotFoundError,
 } from './errors.js';
 

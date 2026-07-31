@@ -1,3 +1,5 @@
+import { toAssistantRecord } from './transcript-records.js';
+
 import type { SessionStore } from '../store/types.js';
 import type { TokenUsage, TranscriptRecord } from '../types.js';
 
@@ -30,6 +32,29 @@ export class TranscriptWriter {
     await this.userPersist;
     await this.store.append(this.sessionId, records);
     await this.store.patchMeta(this.sessionId, { watermark });
+  }
+
+  /**
+   * Persist a partial assistant message marked interrupted (D3) — mid-stream
+   * or mid-tools halt. Also appends it to the in-memory context projection.
+   */
+  async appendInterrupted(
+    turnId: string,
+    context: TranscriptRecord[],
+    outcome: {
+      text: string;
+      reasoning: string;
+      toolCalls: {
+        toolCallId: string;
+        toolName: string;
+        input: unknown;
+      }[];
+      usage: TokenUsage;
+    },
+  ): Promise<void> {
+    const assistant = toAssistantRecord(turnId, outcome, { interrupted: true });
+    context.push(assistant);
+    await this.appendStep([assistant], outcome.usage);
   }
 
   /** Ensures the user record landed even when the step itself failed. */

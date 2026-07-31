@@ -34,6 +34,7 @@ export function toAssistantRecord(
       input: unknown;
     }[];
   },
+  opts: { interrupted?: true } = {},
 ): AssistantMessage {
   const parts: AssistantMessagePart[] = [];
   if (outcome.reasoning !== '') {
@@ -57,6 +58,7 @@ export function toAssistantRecord(
     at: new Date().toISOString(),
     role: 'assistant',
     parts,
+    ...(opts.interrupted === true ? { interrupted: true as const } : {}),
   };
 }
 

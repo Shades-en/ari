@@ -115,6 +115,14 @@ export class Agent {
     return new Session(id, this.lifecycle, this.runtime);
   }
 
+  /**
+   * Stop accepting new turns; halt any running ones and wait for them to reach
+   * Idle (issue #15).
+   */
+  async close(): Promise<void> {
+    await this.runtime.close();
+  }
+
   private async resolveSession(options: AgentRunOptions): Promise<Session> {
     if (options.sessionId !== undefined) return this.bind(options.sessionId);
     return this.bind(await this.lifecycle.create(options));
