@@ -161,9 +161,12 @@ describe('halt (D3) and the one-turn invariant', () => {
 
   it('halts during a tool wave: abortSignal reaches execute; turn ends halted', async () => {
     const toolStarted = deferred<AbortSignal>();
-    const model = scriptedModel({
-      toolCalls: [{ toolCallId: 'c1', toolName: 'slow', input: {} }],
-    });
+    const model = scriptedModel(
+      {
+        toolCalls: [{ toolCallId: 'c1', toolName: 'slow', input: {} }],
+      },
+      { text: ['resumed ok'] },
+    );
 
     const agent = createAgent({
       models: { main: model },
@@ -207,6 +210,16 @@ describe('halt (D3) and the one-turn invariant', () => {
       (r): r is AssistantMessage => r.role === 'assistant',
     );
     expect(assistant?.interrupted).toBe(true);
+    expect(assistant?.parts.some((p) => p.type === 'tool-call')).toBe(true);
+
+    // Resume must not send dangling tool-calls without results to the provider.
+    const next = await session.complete('continue');
+    expect(next.outcome).toBe('completed');
+    expect(next.text).toBe('resumed ok');
+
+    const resumePrompt = JSON.stringify(model.doStreamCalls[1]?.prompt);
+    expect(resumePrompt).not.toContain('c1');
+    expect(resumePrompt).not.toContain('"type":"tool-call"');
   });
 
   it('agent.close() rejects new turns and halts running ones', async () => {

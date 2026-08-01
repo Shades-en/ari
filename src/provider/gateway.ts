@@ -170,7 +170,9 @@ function assistantContent(record: AssistantMessage): AssistantContentPart[] {
   for (const part of record.parts) {
     if (part.type === 'text' && part.text !== '') {
       content.push({ type: 'text', text: part.text });
-    } else if (part.type === 'tool-call') {
+    } else if (part.type === 'tool-call' && record.interrupted !== true) {
+      // Halt mid-tools persists tool-call parts without results (D3). Providers
+      // require matched pairs — omit dangling calls from the next model context.
       content.push({
         type: 'tool-call',
         toolCallId: part.toolCallId,
