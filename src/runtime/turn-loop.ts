@@ -2,7 +2,6 @@ import { AriError, describeError } from '../errors.js';
 
 import { addUsage, zeroUsage } from './token-usage.js';
 
-import type { ToolRegistry } from '../tools/registry.js';
 import type {
   SessionConfig,
   TranscriptRecord,
@@ -24,7 +23,6 @@ export async function runTurnLoop(args: {
   effectiveSessionConfig: SessionConfig;
   abortSignal: AbortSignal;
   steps: StepExecutor;
-  tools: ToolRegistry;
 }): Promise<TurnResult> {
   const {
     sessionId,
@@ -34,10 +32,8 @@ export async function runTurnLoop(args: {
     effectiveSessionConfig,
     abortSignal,
     steps,
-    tools,
   } = args;
   const maxSteps = effectiveSessionConfig.maxSteps ?? DEFAULT_MAX_STEPS;
-  const providerTools = tools.toProviderTools();
   let text = '';
   let reasoning = '';
   let usage = zeroUsage();
@@ -56,7 +52,6 @@ export async function runTurnLoop(args: {
         writer,
         context,
         effectiveSessionConfig,
-        providerTools,
         sessionId,
         abortSignal,
         stepIndex,

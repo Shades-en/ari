@@ -59,16 +59,24 @@ export class ToolPhase {
         })),
       });
 
-      // invokeWave never rejects (tool errors → isError); race rejects only on halt.
+      // Tool errors → isError (invokeWave); whenAborted rejects HaltAbortError.
+      // Unexpected invoker failures must not be classified as halted.
+      const halt = whenAborted(toolCtx.abortSignal);
       let waveResults: ToolInvocation[];
       try {
         waveResults = await Promise.race([
           this.invoker.invokeWave(wave.calls, toolCtx),
-          whenAborted(toolCtx.abortSignal),
+          halt.promise,
         ]);
-      } catch {
-        await writer.appendInterrupted(turnId, context, outcome);
-        return true;
+      } catch (error) {
+        if (error instanceof HaltAbortError) {
+          await writer.appendInterrupted(turnId, context, outcome);
+          return true;
+        }
+        throw error;
+      } finally {
+        // Drop the abort listener if the wave won the race.
+        halt.dispose();
       }
 
       results.push(...waveResults);
@@ -92,15 +100,41 @@ export class ToolPhase {
   }
 }
 
-function whenAborted(signal: AbortSignal): Promise<never> {
-  return new Promise((_, reject) => {
-    const abort = () => {
-      reject(new Error('aborted', { cause: signal.reason }));
+/** Internal: only thrown by {@link whenAborted} so halt isn't confused with invoker bugs. */
+class HaltAbortError extends Error {
+  constructor(cause?: unknown) {
+    super('halted', { cause });
+    this.name = 'HaltAbortError';
+  }
+}
+
+/**
+ * Rejects with {@link HaltAbortError} when `signal` aborts. Call {@link dispose}
+ * when the competing promise wins so the listener is removed (not only on abort).
+ */
+function whenAborted(signal: AbortSignal): {
+  promise: Promise<never>;
+  dispose: () => void;
+} {
+  const local = new AbortController();
+  const promise = new Promise<never>((_, reject) => {
+    const onAbort = () => {
+      reject(new HaltAbortError(signal.reason));
     };
     if (signal.aborted) {
-      abort();
+      onAbort();
       return;
     }
-    signal.addEventListener('abort', abort, { once: true });
+    // `signal: local.signal` removes this listener when dispose() aborts local.
+    signal.addEventListener('abort', onAbort, {
+      once: true,
+      signal: local.signal,
+    });
   });
+  return {
+    promise,
+    dispose: () => {
+      local.abort();
+    },
+  };
 }

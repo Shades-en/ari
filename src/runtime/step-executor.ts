@@ -11,7 +11,6 @@ import type {
   TokenUsage,
   TranscriptRecord,
 } from '../types.js';
-import type { ToolSet } from 'ai';
 
 export interface StepResult {
   text: string;
@@ -28,7 +27,7 @@ export class StepExecutor {
 
   constructor(
     private readonly gateway: ProviderGateway,
-    tools: ToolRegistry,
+    private readonly tools: ToolRegistry,
   ) {
     this.toolsPhase = new ToolPhase(tools);
   }
@@ -39,12 +38,13 @@ export class StepExecutor {
     writer: TranscriptWriter,
     context: TranscriptRecord[],
     effectiveSessionConfig: SessionConfig,
-    providerTools: ToolSet,
     sessionId: string,
     /** Turn-level halt signal — model stream first; packaged into ToolContext only for tools (D3). */
     abortSignal: AbortSignal,
     stepIndex: number,
   ): Promise<StepResult> {
+    // Fresh each step so later narrowing / extra tool sources stay correct (D14).
+    const providerTools = this.tools.toProviderTools();
     const outcome = await this.gateway.streamStep(
       {
         records: context,

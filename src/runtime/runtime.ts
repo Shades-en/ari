@@ -90,7 +90,6 @@ export class Runtime {
       effectiveSessionConfig,
       abortSignal: abort.signal,
       steps: this.steps,
-      tools: this.tools,
     }).finally(() => {
       this.turns.release(sessionId);
       release();
