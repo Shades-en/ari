@@ -1,9 +1,7 @@
-import { ToolInvoker, toToolResultParts } from './tool-invoker.js';
-import { toAssistantRecord, toToolRecord } from './transcript-records.js';
-import { WaveScheduler, WaveValidator } from './wave-scheduler.js';
+import { ToolPhase } from './tool-phase.js';
+import { toAssistantRecord } from './transcript-records.js';
 
 import type { EventChannel } from './event-channel.js';
-import type { ToolInvocation } from './tool-invoker.js';
 import type { TranscriptWriter } from './transcript-writer.js';
 import type { ProviderGateway } from '../provider/gateway.js';
 import type { ToolContext } from '../tools/define-tool.js';
@@ -13,26 +11,25 @@ import type {
   TokenUsage,
   TranscriptRecord,
 } from '../types.js';
-import type { ToolSet } from 'ai';
 
 export interface StepResult {
   text: string;
   reasoning: string;
   usage: TokenUsage;
   hadTools: boolean;
+  /** Step ended because the turn's AbortSignal fired (D3). */
+  aborted?: true;
 }
 
 /** One Step: model stream → tool waves (D9) → persist → step-finished. */
 export class StepExecutor {
-  private readonly invoker: ToolInvoker;
-  private readonly scheduler = new WaveScheduler();
-  private readonly validator = new WaveValidator();
+  private readonly toolsPhase: ToolPhase;
 
   constructor(
     private readonly gateway: ProviderGateway,
     private readonly tools: ToolRegistry,
   ) {
-    this.invoker = new ToolInvoker(tools);
+    this.toolsPhase = new ToolPhase(tools);
   }
 
   async run(
@@ -41,10 +38,13 @@ export class StepExecutor {
     writer: TranscriptWriter,
     context: TranscriptRecord[],
     effectiveSessionConfig: SessionConfig,
-    providerTools: ToolSet,
-    toolCtx: ToolContext,
+    sessionId: string,
+    /** Turn-level halt signal — model stream first; packaged into ToolContext only for tools (D3). */
+    abortSignal: AbortSignal,
     stepIndex: number,
   ): Promise<StepResult> {
+    // Fresh each step so later narrowing / extra tool sources stay correct (D14).
+    const providerTools = this.tools.toProviderTools();
     const outcome = await this.gateway.streamStep(
       {
         records: context,
@@ -63,62 +63,57 @@ export class StepExecutor {
           channel.emit({ type: 'reasoning-delta', turnId, delta });
         },
       },
+      abortSignal,
     );
 
-    const assistantRecord = toAssistantRecord(turnId, outcome);
-    const stepRecords: TranscriptRecord[] = [assistantRecord];
-    context.push(assistantRecord);
-
-    if (outcome.toolCalls.length > 0) {
-      const waves = this.scheduler.schedule(
-        outcome.toolCalls,
-        (name) => this.tools.get(name)?.effect ?? 'write',
-      );
-      this.validator.assertValid(outcome.toolCalls, waves);
-
-      const results: ToolInvocation[] = [];
-      for (const wave of waves) {
-        channel.emit({
-          type: 'tool-wave-started',
-          turnId,
-          calls: wave.calls.map((call) => ({
-            toolCallId: call.toolCallId,
-            toolName: call.toolName,
-            effect: call.effect,
-          })),
-        });
-        const waveResults = await this.invoker.invokeWave(wave.calls, toolCtx);
-        results.push(...waveResults);
-        for (const result of waveResults) {
-          channel.emit({
-            type: 'tool-result',
-            turnId,
-            toolCallId: result.toolCallId,
-            toolName: result.toolName,
-            output: result.output,
-            isError: result.isError,
-          });
-        }
-      }
-
-      const toolRecord = toToolRecord(turnId, toToolResultParts(results));
-      stepRecords.push(toolRecord);
-      context.push(toolRecord);
+    if (outcome.aborted === true) {
+      await writer.appendInterrupted(turnId, context, outcome);
+      return stepResult(outcome, false, true);
     }
 
-    await writer.appendStep(stepRecords, outcome.usage);
-    channel.emit({
-      type: 'step-finished',
-      turnId,
-      stepIndex,
-      usage: outcome.usage,
-    });
+    if (outcome.toolCalls.length === 0) {
+      const assistant = toAssistantRecord(turnId, outcome);
+      context.push(assistant);
+      await writer.appendStep([assistant], outcome.usage);
+      emitStepFinished(channel, turnId, stepIndex, outcome.usage);
+      return stepResult(outcome, false, false);
+    }
 
-    return {
-      text: outcome.text,
-      reasoning: outcome.reasoning,
-      usage: outcome.usage,
-      hadTools: outcome.toolCalls.length > 0,
-    };
+    const toolCtx: ToolContext = { sessionId, turnId, abortSignal };
+    const abortedInTools = await this.toolsPhase.run(
+      turnId,
+      channel,
+      writer,
+      context,
+      outcome,
+      toolCtx,
+    );
+    if (abortedInTools) return stepResult(outcome, true, true);
+
+    emitStepFinished(channel, turnId, stepIndex, outcome.usage);
+    return stepResult(outcome, true, false);
   }
+}
+
+function stepResult(
+  outcome: { text: string; reasoning: string; usage: TokenUsage },
+  hadTools: boolean,
+  aborted: boolean,
+): StepResult {
+  return {
+    text: outcome.text,
+    reasoning: outcome.reasoning,
+    usage: outcome.usage,
+    hadTools,
+    ...(aborted ? { aborted: true as const } : {}),
+  };
+}
+
+function emitStepFinished(
+  channel: EventChannel,
+  turnId: string,
+  stepIndex: number,
+  usage: TokenUsage,
+): void {
+  channel.emit({ type: 'step-finished', turnId, stepIndex, usage });
 }

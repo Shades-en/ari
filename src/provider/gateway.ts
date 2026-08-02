@@ -26,6 +26,8 @@ export interface StepOutcome {
   reasoning: string;
   usage: TokenUsage;
   toolCalls: StepToolCall[];
+  /** True when the turn abort signal ended the stream mid-token (D3). */
+  aborted?: true;
 }
 
 export interface StepInput {
@@ -36,13 +38,9 @@ export interface StepInput {
 
 /**
  * The AI SDK seam (ADR-0001): the only class that talks to `streamText`.
- * One model call per invocation — ari owns the multi-step loop (manual agent
- * loop: schema-only tools, execute outside the SDK).
- *
- * Model placement (revisit in #18): today the default `LanguageModel` is
- * ctor-fixed. For per-session/turn model switching (and compaction's cheap
- * model), resolve name → instance upstream and pass `model` on {@link StepInput}
- * per call — do not keep a single baked instance on the gateway.
+ * One model call per invocation — ari owns the multi-step loop (schema-only
+ * tools, execute outside the SDK). Model is ctor-fixed today (#18 may pass
+ * per-call models on {@link StepInput}).
  */
 export class ProviderGateway {
   constructor(private readonly model: LanguageModel) {}
@@ -50,10 +48,12 @@ export class ProviderGateway {
   async streamStep(
     input: StepInput,
     emit: { text: (delta: string) => void; reasoning: (delta: string) => void },
+    abortSignal: AbortSignal,
   ): Promise<StepOutcome> {
     const result = streamText({
       model: this.model,
       messages: toModelMessages(input.records),
+      abortSignal,
       ...(input.instructions !== undefined
         ? { system: input.instructions }
         : {}),
@@ -67,6 +67,7 @@ export class ProviderGateway {
     let reasoning = '';
     let usage: TokenUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
     const toolCalls: StepToolCall[] = [];
+    let aborted = false;
 
     for await (const part of result.stream) {
       switch (part.type) {
@@ -88,6 +89,9 @@ export class ProviderGateway {
         case 'finish-step':
           usage = mapUsage(part.usage);
           break;
+        case 'abort':
+          aborted = true;
+          break;
         case 'error':
           throw new AriError('provider-failure', describeError(part.error), {
             cause: part.error,
@@ -97,7 +101,13 @@ export class ProviderGateway {
       }
     }
 
-    return { text, reasoning, usage, toolCalls };
+    return {
+      text,
+      reasoning,
+      usage,
+      toolCalls,
+      ...(aborted || abortSignal.aborted ? { aborted: true as const } : {}),
+    };
   }
 }
 
@@ -160,7 +170,9 @@ function assistantContent(record: AssistantMessage): AssistantContentPart[] {
   for (const part of record.parts) {
     if (part.type === 'text' && part.text !== '') {
       content.push({ type: 'text', text: part.text });
-    } else if (part.type === 'tool-call') {
+    } else if (part.type === 'tool-call' && record.interrupted !== true) {
+      // Halt mid-tools persists tool-call parts without results (D3). Providers
+      // require matched pairs — omit dangling calls from the next model context.
       content.push({
         type: 'tool-call',
         toolCallId: part.toolCallId,

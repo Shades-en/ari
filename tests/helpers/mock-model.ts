@@ -16,6 +16,10 @@ export interface TurnScript {
   usage?: { input: number; output: number };
   /** Emit an error chunk after the deltas instead of finishing normally. */
   error?: string;
+  /** Delay before the first chunk (ms) — for halt-mid-stream tests. */
+  initialDelayInMs?: number;
+  /** Delay between chunks (ms) — for halt-mid-stream tests. */
+  chunkDelayInMs?: number;
 }
 
 type StreamResult = Awaited<ReturnType<MockLanguageModelV4['doStream']>>;
@@ -93,7 +97,15 @@ export function scriptedModel(...scripts: TurnScript[]): MockLanguageModelV4 {
     doStream: () => {
       const script = scripts[Math.min(call++, scripts.length - 1)] ?? {};
       return Promise.resolve({
-        stream: simulateReadableStream({ chunks: buildChunks(script) }),
+        stream: simulateReadableStream({
+          chunks: buildChunks(script),
+          ...(script.initialDelayInMs !== undefined
+            ? { initialDelayInMs: script.initialDelayInMs }
+            : { initialDelayInMs: null }),
+          ...(script.chunkDelayInMs !== undefined
+            ? { chunkDelayInMs: script.chunkDelayInMs }
+            : { chunkDelayInMs: null }),
+        }),
       });
     },
   });

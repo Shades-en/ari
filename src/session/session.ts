@@ -37,6 +37,14 @@ export class Session {
     return handle.result;
   }
 
+  /**
+   * Abort the running turn immediately (D3). Idempotent: idle sessions resolve
+   * `{ halted: false }` with no error.
+   */
+  halt(): Promise<{ halted: boolean }> {
+    return Promise.resolve(this.runtime.halt(this.id));
+  }
+
   /** The full append-only Transcript, every record in order. */
   async transcript(): Promise<TranscriptRecord[]> {
     const { records } = await this.lifecycle.load(this.id);

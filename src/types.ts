@@ -69,6 +69,8 @@ export interface UserMessage extends TranscriptMessageBase {
 export interface AssistantMessage extends TranscriptMessageBase {
   role: 'assistant';
   parts: AssistantMessagePart[];
+  /** Set when the turn was halted mid-stream / mid-tools (D3). */
+  interrupted?: true;
 }
 
 export interface ToolMessage extends TranscriptMessageBase {
@@ -114,12 +116,13 @@ export type AriEvent =
       usage: TokenUsage;
       stopReason?: 'max-steps';
     }
+  | { type: 'turn-halted'; turnId: string; usage: TokenUsage }
   | { type: 'error'; turnId: string; code: AriErrorCode; message: string };
 
 export interface TurnResult {
   sessionId: string;
   turnId: string;
-  outcome: 'completed';
+  outcome: 'completed' | 'halted';
   text: string;
   /** Accumulated reasoning for the turn; empty when the model produced none. */
   reasoning: string;
@@ -132,11 +135,13 @@ export interface TurnResult {
  * The turn handle (D10/D27): `events` streams typed events (buffered,
  * non-lossy, single iteration — a late iterator replays from the start);
  * `result` resolves independently of whether `events` is consumed.
+ * `halt()` is sugar for `session.halt()` (D19).
  */
 export interface TurnHandle {
   readonly turnId: string;
   readonly events: AsyncIterable<AriEvent>;
   readonly result: Promise<TurnResult>;
+  halt(): Promise<{ halted: boolean }>;
 }
 
 /**

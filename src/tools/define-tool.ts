@@ -2,8 +2,8 @@ import type { ToolEffect } from '../types.js';
 import type { FlexibleSchema } from 'ai';
 
 /**
- * Context passed to every tool `execute` (session/turn identity + abort).
- * The abort signal is unused until the halt ticket.
+ * Context passed to tool `execute`. Assembled at the tool boundary from the
+ * turn's session/turn ids and halt signal (D3).
  */
 export interface ToolContext {
   sessionId: string;
