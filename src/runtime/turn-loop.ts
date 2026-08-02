@@ -43,6 +43,8 @@ export async function runTurnLoop(args: {
   try {
     for (let stepIndex = 0; stepIndex < maxSteps; stepIndex++) {
       if (abortSignal.aborted) {
+        // No appendInterrupted on this path — still wait for the concurrent user write.
+        await writer.settle();
         return finishHalted(channel, { ...base, text, reasoning, usage });
       }
 

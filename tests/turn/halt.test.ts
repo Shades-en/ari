@@ -222,6 +222,45 @@ describe('halt (D3) and the one-turn invariant', () => {
     expect(resumePrompt).not.toContain('"type":"tool-call"');
   });
 
+  it('halt between steps ends the turn halted with the user record persisted', async () => {
+    const model = scriptedModel(
+      {
+        toolCalls: [{ toolCallId: 'c1', toolName: 'ping', input: {} }],
+      },
+      {
+        text: ['second-step'],
+        initialDelayInMs: 80,
+        chunkDelayInMs: 40,
+      },
+    );
+
+    const agent = createAgent({
+      models: { main: model },
+      defaultModel: 'main',
+      store: memorySessionStore(),
+      tools: {
+        ping: defineTool({
+          description: 'Ping',
+          input: emptyInput,
+          effect: 'read',
+          execute: () => ({ ok: true }),
+        }),
+      },
+    });
+    const session = await agent.createSession();
+    const handle = await session.run('go');
+
+    for await (const event of handle.events) {
+      if (event.type === 'step-finished') {
+        await session.halt();
+        break;
+      }
+    }
+
+    await expect(handle.result).resolves.toMatchObject({ outcome: 'halted' });
+    expect((await session.transcript())[0]?.role).toBe('user');
+  });
+
   it('agent.close() rejects new turns and halts running ones', async () => {
     const agent = createAgent({
       models: {
