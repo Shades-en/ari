@@ -1,15 +1,17 @@
 import { AriError, describeError } from '../errors.js';
 
+import { absorbSteered } from './checkpoint-gate.js';
 import { addUsage, zeroUsage } from './token-usage.js';
 
+import type { EventChannel } from './event-channel.js';
+import type { Inbox } from './inbox.js';
+import type { StepExecutor } from './step-executor.js';
+import type { TranscriptWriter } from './transcript-writer.js';
 import type {
   SessionConfig,
   TranscriptRecord,
   TurnResult,
 } from '../types.js';
-import type { EventChannel } from './event-channel.js';
-import type { StepExecutor } from './step-executor.js';
-import type { TranscriptWriter } from './transcript-writer.js';
 
 const DEFAULT_MAX_STEPS = 25;
 
@@ -23,6 +25,7 @@ export async function runTurnLoop(args: {
   effectiveSessionConfig: SessionConfig;
   abortSignal: AbortSignal;
   steps: StepExecutor;
+  inbox: Inbox;
 }): Promise<TurnResult> {
   const {
     sessionId,
@@ -32,12 +35,13 @@ export async function runTurnLoop(args: {
     effectiveSessionConfig,
     abortSignal,
     steps,
+    inbox,
   } = args;
   const maxSteps = effectiveSessionConfig.maxSteps ?? DEFAULT_MAX_STEPS;
   let text = '';
   let reasoning = '';
   let usage = zeroUsage();
-  const context = [...args.contextRecords];
+  const context = args.contextRecords;
   const base = { sessionId, turnId };
 
   try {
@@ -66,9 +70,12 @@ export async function runTurnLoop(args: {
         return finishHalted(channel, { ...base, text, reasoning, usage });
       }
       if (!step.hadTools) {
+        // No further checkpoint — late steers become queued (issue #16).
+        inbox.sealAbsorb();
         return finishCompleted(channel, { ...base, text, reasoning, usage });
       }
       if (stepIndex === maxSteps - 1) {
+        inbox.sealAbsorb();
         return finishCompleted(channel, {
           ...base,
           text,
@@ -77,8 +84,12 @@ export async function runTurnLoop(args: {
           stopReason: 'max-steps',
         });
       }
+
+      // Checkpoint: absorb steered messages before the next model call (D2/D4).
+      await absorbSteered({ inbox, turnId, channel, writer, context });
     }
 
+    inbox.sealAbsorb();
     return finishCompleted(channel, {
       ...base,
       text,
@@ -100,7 +111,6 @@ export async function runTurnLoop(args: {
       code: ariError.code,
       message: ariError.message,
     });
-    channel.close();
     throw ariError;
   }
 }
@@ -117,7 +127,7 @@ function finishCompleted(
     usage: full.usage,
     ...(full.stopReason !== undefined ? { stopReason: full.stopReason } : {}),
   });
-  channel.close();
+  // Channel stays open until Idle — DrainQueue may start another turn (D22).
   return full;
 }
 
@@ -131,6 +141,5 @@ function finishHalted(
     turnId: full.turnId,
     usage: full.usage,
   });
-  channel.close();
   return full;
 }

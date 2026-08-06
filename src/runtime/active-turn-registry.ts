@@ -1,38 +1,66 @@
-import { SessionBusyError } from '../errors.js';
+import { NoActiveTurnError, SessionBusyError } from '../errors.js';
+
+import { Inbox } from './inbox.js';
+
+import type { SessionConfig, UserMessageInput } from '../types.js';
 
 interface ActiveTurn {
   abort: AbortController;
+  inbox: Inbox;
   /** Settles when the turn reaches Idle (completed / halted / failed). */
   done: Promise<void>;
 }
 
 /**
- * sessionId → running turn (ADR-0002 / D3). Enforces one turn per session and
- * owns the halt AbortController the loop passes to the model and tools.
+ * sessionId → running turn (ADR-0002 / D3). Enforces one turn per session,
+ * owns the halt AbortController, and routes ID-addressed Inbox writes (D19).
  */
 export class ActiveTurnRegistry {
   private readonly active = new Map<string, ActiveTurn>();
 
-  /** Register a new turn; throws {@link SessionBusyError} if one is running. */
-  claim(sessionId: string, done: Promise<void>): AbortController {
+  /**
+   * Register a new turn; throws {@link SessionBusyError} if one is running.
+   * Returns the AbortController and Inbox for the loop to hold.
+   */
+  claim(
+    sessionId: string,
+    done: Promise<void>,
+  ): { abort: AbortController; inbox: Inbox } {
     if (this.active.has(sessionId)) {
       throw new SessionBusyError(sessionId);
     }
     const abort = new AbortController();
-    this.active.set(sessionId, { abort, done });
+    const inbox = new Inbox();
+    this.active.set(sessionId, { abort, inbox, done });
     // Avoid unhandled rejection if nobody awaits `done` (close drains it).
     done.catch(() => undefined);
-    return abort;
+    return { abort, inbox };
   }
 
   release(sessionId: string): void {
     this.active.delete(sessionId);
   }
 
-  /** Idempotent: idle → `{ halted: false }`; running → abort + `{ halted: true }`. */
+  steer(
+    sessionId: string,
+    message: UserMessageInput,
+  ): { messageId: string } {
+    return this.require(sessionId).inbox.steer(message);
+  }
+
+  queue(
+    sessionId: string,
+    message: UserMessageInput,
+    config?: SessionConfig,
+  ): { messageId: string } {
+    return this.require(sessionId).inbox.queue(message, config);
+  }
+
+  /** Idempotent: idle → `{ halted: false }`; running → discard inbox + abort. */
   halt(sessionId: string): { halted: boolean } {
     const turn = this.active.get(sessionId);
     if (turn === undefined) return { halted: false };
+    turn.inbox.discard();
     if (!turn.abort.signal.aborted) turn.abort.abort();
     return { halted: true };
   }
@@ -40,6 +68,7 @@ export class ActiveTurnRegistry {
   /** Abort every running turn (used by `agent.close`). */
   haltAll(): void {
     for (const turn of this.active.values()) {
+      turn.inbox.discard();
       if (!turn.abort.signal.aborted) turn.abort.abort();
     }
   }
@@ -48,5 +77,11 @@ export class ActiveTurnRegistry {
   async drain(): Promise<void> {
     const pending = [...this.active.values()].map((turn) => turn.done);
     await Promise.allSettled(pending);
+  }
+
+  private require(sessionId: string): ActiveTurn {
+    const turn = this.active.get(sessionId);
+    if (turn === undefined) throw new NoActiveTurnError(sessionId);
+    return turn;
   }
 }

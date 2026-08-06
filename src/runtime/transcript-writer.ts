@@ -34,6 +34,13 @@ export class TranscriptWriter {
     await this.store.patchMeta(this.sessionId, { watermark });
   }
 
+  /** Append transcript records without touching the watermark (steered msgs). */
+  async appendRecords(records: TranscriptRecord[]): Promise<void> {
+    if (records.length === 0) return;
+    await this.userPersist;
+    await this.store.append(this.sessionId, records);
+  }
+
   /**
    * Persist a partial assistant message marked interrupted (D3) — mid-stream
    * or mid-tools halt. Also appends it to the in-memory context projection.

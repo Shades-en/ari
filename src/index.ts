@@ -18,6 +18,7 @@ export {
   AgentClosedError,
   AriError,
   ConfigError,
+  NoActiveTurnError,
   SessionAlreadyExistsError,
   SessionBusyError,
   SessionNotFoundError,

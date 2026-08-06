@@ -10,6 +10,7 @@ export type AriErrorCode =
   | 'agent-closed'
   | 'config-invalid'
   | 'events-already-consumed'
+  | 'no-active-turn'
   | 'provider-failure'
   | 'session-already-exists'
   | 'session-busy'
@@ -62,6 +63,20 @@ export class SessionBusyError extends AriError {
       `Session already has a running turn: ${sessionId}`,
     );
     this.name = 'SessionBusyError';
+    this.sessionId = sessionId;
+  }
+}
+
+/** `steer` / `queue` while the session has no running turn (D20). */
+export class NoActiveTurnError extends AriError {
+  readonly sessionId: string;
+
+  constructor(sessionId: string) {
+    super(
+      'no-active-turn',
+      `Session has no active turn to receive mid-turn input: ${sessionId}`,
+    );
+    this.name = 'NoActiveTurnError';
     this.sessionId = sessionId;
   }
 }
