@@ -1,6 +1,7 @@
 import type { SessionLifecycle } from './lifecycle.js';
 import type { Runtime } from '../runtime/runtime.js';
 import type {
+  SessionConfig,
   TranscriptRecord,
   TurnHandle,
   TurnResult,
@@ -38,8 +39,29 @@ export class Session {
   }
 
   /**
+   * Join the running turn at the next Checkpoint (D4). Rejects with
+   * {@link NoActiveTurnError} when idle. After the last checkpoint, accepted
+   * steers convert to queue so they are not lost.
+   */
+  steer(message: UserMessageInput): Promise<{ messageId: string }> {
+    return this.runtime.steer(this.id, message);
+  }
+
+  /**
+   * Hold a message until the running turn completes, then start a new turn on
+   * the same handle (D4/D22). Optional config applies at that turn's boundary
+   * (D26). Rejects with {@link NoActiveTurnError} when idle.
+   */
+  queue(
+    message: UserMessageInput,
+    config?: SessionConfig,
+  ): Promise<{ messageId: string }> {
+    return this.runtime.queue(this.id, message, config);
+  }
+
+  /**
    * Abort the running turn immediately (D3). Idempotent: idle sessions resolve
-   * `{ halted: false }` with no error.
+   * `{ halted: false }` with no error. Discards pending inbox contents (D22).
    */
   halt(): Promise<{ halted: boolean }> {
     return Promise.resolve(this.runtime.halt(this.id));

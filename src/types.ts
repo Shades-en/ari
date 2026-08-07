@@ -108,6 +108,7 @@ export type AriEvent =
       output: unknown;
       isError: boolean;
     }
+  | { type: 'message-steered'; turnId: string; messageId: string }
   | { type: 'step-finished'; turnId: string; stepIndex: number; usage: TokenUsage }
   | {
       type: 'turn-finished';

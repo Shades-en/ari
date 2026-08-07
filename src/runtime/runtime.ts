@@ -12,18 +12,20 @@ import { toUserRecord } from './transcript-records.js';
 import { TranscriptWriter } from './transcript-writer.js';
 import { runTurnLoop } from './turn-loop.js';
 
+import type { Inbox } from './inbox.js';
 import type { RuntimeConfig } from './runtime-config.js';
 import type { SessionStore } from '../store/types.js';
 import type {
   SessionConfig,
   TranscriptRecord,
   TurnHandle,
+  TurnResult,
   UserMessageInput,
 } from '../types.js';
 
 /**
  * Agent-scoped loop entry (D28): store, provider gateway, tools, defaults,
- * active-turn registry, and the turn loop.
+ * active-turn registry, and the turn loop (including DrainQueue — D22).
  */
 export class Runtime {
   private readonly gateway: ProviderGateway;
@@ -53,7 +55,8 @@ export class Runtime {
 
   /**
    * Start a turn. Emits turn-started and returns the handle synchronously
-   * (session.run resolves then, D27); steps continue asynchronously.
+   * (session.run resolves then, D27); steps continue asynchronously. `result`
+   * resolves at Idle after queued turns drain (D22).
    */
   start(
     sessionId: string,
@@ -66,30 +69,26 @@ export class Runtime {
     const turnId = randomUUID();
     const channel = new EventChannel();
     const writer = new TranscriptWriter(this.store, sessionId);
-    const effectiveSessionConfig: SessionConfig = {
-      ...this.defaults,
-      ...sessionConfig,
-    };
 
     let release!: () => void;
     const done = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const abort = this.turns.claim(sessionId, done);
+    const { abort, inbox } = this.turns.claim(sessionId, done);
 
     const userRecord = toUserRecord(message, turnId);
     channel.emit({ type: 'turn-started', sessionId, turnId });
     writer.beginUserPersist(userRecord);
 
-    const result = runTurnLoop({
+    const result = this.runUntilIdle({
       sessionId,
       turnId,
       channel,
       writer,
-      contextRecords: [...records, userRecord],
-      effectiveSessionConfig,
+      inbox,
+      context: [...records, userRecord],
+      sessionConfig,
       abortSignal: abort.signal,
-      steps: this.steps,
     }).finally(() => {
       this.turns.release(sessionId);
       release();
@@ -104,7 +103,25 @@ export class Runtime {
     };
   }
 
-  /** Idempotent halt (D3): idle → false; running → abort + true. */
+  steer(
+    sessionId: string,
+    message: UserMessageInput,
+  ): Promise<{ messageId: string }> {
+    // then() so sync NoActiveTurnError becomes a rejection (not a throw).
+    return Promise.resolve().then(() => this.turns.steer(sessionId, message));
+  }
+
+  queue(
+    sessionId: string,
+    message: UserMessageInput,
+    config?: SessionConfig,
+  ): Promise<{ messageId: string }> {
+    return Promise.resolve().then(() =>
+      this.turns.queue(sessionId, message, config),
+    );
+  }
+
+  /** Idempotent halt (D3): idle → false; running → discard inbox + abort. */
   halt(sessionId: string): { halted: boolean } {
     return this.turns.halt(sessionId);
   }
@@ -114,5 +131,70 @@ export class Runtime {
     this.closed = true;
     this.turns.haltAll();
     await this.turns.drain();
+  }
+
+  /** Run turns until the Inbox queue is empty — one handle, one Idle (D22). */
+  private async runUntilIdle(args: {
+    sessionId: string;
+    turnId: string;
+    channel: EventChannel;
+    writer: TranscriptWriter;
+    inbox: Inbox;
+    context: TranscriptRecord[];
+    sessionConfig: SessionConfig;
+    abortSignal: AbortSignal;
+  }): Promise<TurnResult> {
+    let turnId = args.turnId;
+    let last: TurnResult;
+
+    for (;;) {
+      const effective: SessionConfig = {
+        ...this.defaults,
+        ...args.sessionConfig,
+      };
+      try {
+        last = await runTurnLoop({
+          sessionId: args.sessionId,
+          turnId,
+          channel: args.channel,
+          writer: args.writer,
+          contextRecords: args.context,
+          effectiveSessionConfig: effective,
+          abortSignal: args.abortSignal,
+          steps: this.steps,
+          inbox: args.inbox,
+        });
+      } catch (error) {
+        args.channel.close();
+        throw error;
+      }
+
+      if (last.outcome === 'halted' || args.abortSignal.aborted) {
+        args.inbox.discard();
+        args.channel.close();
+        return last;
+      }
+
+      const next = args.inbox.takeNextQueued();
+      if (next === undefined) {
+        args.channel.close();
+        return last;
+      }
+
+      turnId = randomUUID();
+      const userRecord = toUserRecord(next.message, turnId);
+      userRecord.id = next.messageId;
+      args.channel.emit({
+        type: 'turn-started',
+        sessionId: args.sessionId,
+        turnId,
+      });
+      args.writer.beginUserPersist(userRecord);
+      args.context.push(userRecord);
+      if (next.config !== undefined) {
+        args.sessionConfig = { ...args.sessionConfig, ...next.config };
+      }
+      args.inbox.resetAbsorb();
+    }
   }
 }

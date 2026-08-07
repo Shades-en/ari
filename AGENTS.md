@@ -42,6 +42,15 @@ Fix failures before considering the work done. Prefer `pnpm test` as well when b
 - Prefer focused tests under `tests/`.
 - Do not ship behavior changes without covering tests.
 
+## Examples for consuming developers
+
+When a public feature lands (new verb, event, or consumer-facing error), ship an
+`examples/` file that teaches **consuming-service developers** how to use it — not
+optional polish. Lead with call-site mental model and when to use the API (UI → verb
+mapping, SSE vs `sessionId`-only routes); skip issue/ADR/acceptance-criteria framing.
+Stay product-neutral; match existing example style; keep the file under **200 lines**.
+Run with `OPENAI_API_KEY=… pnpm example examples/<name>.ts`.
+
 ## Branches and PRs
 
 - Work each issue on its own branch named `<issue-number>-<slug>` (e.g. `12-walking-skeleton`) — the format GitHub's "Create a branch" button generates from an issue. Never commit on `main`; branch first.
