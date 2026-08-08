@@ -62,13 +62,14 @@ export async function runUntilIdle(args: {
       return last;
     }
 
-    const next = args.inbox.takeNextQueued();
+    const next = args.inbox.peekNextQueued();
     if (next === undefined) {
       args.channel.close();
       return last;
     }
 
     // Next turn id before meta reload — error events need a turnId (D16).
+    // Take only after meta succeeds so a failed reload does not dequeue.
     turnId = randomUUID();
     try {
       // Reload meta so session.update() during the prior turn applies (D14/D26).
@@ -94,6 +95,7 @@ export async function runUntilIdle(args: {
       throw ariError;
     }
 
+    args.inbox.takeNextQueued();
     const userRecord = toUserRecord(next.message, turnId);
     userRecord.id = next.messageId;
     args.channel.emit({
