@@ -148,7 +148,7 @@ export interface TurnHandle {
 /**
  * Model call knobs forwarded to AI SDK. `providerOptions` is an opaque bag
  * ari does not interpret — the sanctioned path for provider-specific features
- * (OpenAI reasoning, Anthropic thinking budget, …) while ari stays neutral.
+ * while ari stays provider-agnostic.
  */
 export interface ModelParams {
   temperature?: number;

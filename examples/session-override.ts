@@ -72,7 +72,7 @@ console.log(
     `${DIM}  /tool-add <name>     add a tool to the allowlist${RESET}\n` +
     `${DIM}  /tool-remove <name>  remove a tool from the allowlist${RESET}\n` +
     `${DIM}  /role <text>         set instructions string (overrides agent default)${RESET}\n` +
-    `${DIM}  /temp <0-2>          modelParams.temperature (skipped by reasoning models like gpt-5.4)${RESET}\n` +
+    `${DIM}  /temp <0-2>          modelParams.temperature (ignored by some reasoning models)${RESET}\n` +
     `${DIM}  /meta <key>=<value>  session metadata bag (tools can read it;` +
     ` ari never interprets it)${RESET}\n` +
     `${DIM}  /show                effective config + metadata${RESET}\n` +

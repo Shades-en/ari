@@ -95,21 +95,21 @@ describe('session config — tools, modelParams, metadata', () => {
       store: memorySessionStore(),
       modelParams: {
         temperature: 0.2,
-        providerOptions: { openai: { reasoningEffort: 'low' } },
+        providerOptions: { acme: { effort: 'low' } },
       },
     });
     const session = await agent.createSession();
     await session.complete('hi', {
       modelParams: {
         temperature: 0.9,
-        providerOptions: { openai: { reasoningSummary: 'detailed' } },
+        providerOptions: { acme: { summary: 'detailed' } },
       },
     });
 
     const call = model.doStreamCalls[0];
     expect(call?.temperature).toBe(0.9);
     expect(call?.providerOptions).toEqual({
-      openai: { reasoningEffort: 'low', reasoningSummary: 'detailed' },
+      acme: { effort: 'low', summary: 'detailed' },
     });
   });
 });

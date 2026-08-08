@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
+import {
+  AriError,
+  SessionNotFoundError,
+  toSessionStoreError,
+} from '../errors.js';
+
 import { toUserRecord } from './transcript-records.js';
 import { runTurnLoop } from './turn-loop.js';
 
@@ -62,19 +68,32 @@ export async function runUntilIdle(args: {
       return last;
     }
 
-    // Reload meta so session.update() during the prior turn applies (D14/D26).
-    const meta = await args.store.getMeta(args.sessionId);
-    if (meta === null) {
-      args.channel.close();
-      return last;
-    }
-    resolved = args.resolver.resolve(meta, next.config);
-    if (next.config !== undefined) {
-      await args.resolver.persist(args.sessionId, resolved.selections);
-    }
-    metadata = meta.metadata ?? {};
-
+    // Next turn id before meta reload — error events need a turnId (D16).
     turnId = randomUUID();
+    try {
+      // Reload meta so session.update() during the prior turn applies (D14/D26).
+      const meta = await args.store.getMeta(args.sessionId);
+      if (meta === null) {
+        throw new SessionNotFoundError(args.sessionId);
+      }
+      resolved = args.resolver.resolve(meta, next.config);
+      if (next.config !== undefined) {
+        await args.resolver.persist(args.sessionId, resolved.selections);
+      }
+      metadata = meta.metadata ?? {};
+    } catch (error) {
+      const ariError =
+        error instanceof AriError ? error : toSessionStoreError(error);
+      args.channel.emit({
+        type: 'error',
+        turnId,
+        code: ariError.code,
+        message: ariError.message,
+      });
+      args.channel.close();
+      throw ariError;
+    }
+
     const userRecord = toUserRecord(next.message, turnId);
     userRecord.id = next.messageId;
     args.channel.emit({

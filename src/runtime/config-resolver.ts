@@ -157,7 +157,7 @@ function mergeModelParams(
   return merged !== undefined ? { modelParams: merged } : {};
 }
 
-/** Per-provider shallow merge so layered openai/anthropic bags accumulate. */
+/** Per-provider shallow merge so layered providerOptions bags accumulate. */
 function mergeProviderOptions(
   base?: Record<string, Record<string, unknown>>,
   overlay?: Record<string, Record<string, unknown>>,

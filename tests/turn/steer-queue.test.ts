@@ -6,10 +6,12 @@ import {
   defineTool,
   memorySessionStore,
   NoActiveTurnError,
+  SessionNotFoundError,
+  SessionStoreError,
 } from '../../src/index.js';
 import { scriptedModel } from '../helpers/mock-model.js';
 
-import type { AriEvent, UserMessage } from '../../src/index.js';
+import type { AriEvent, SessionStore, UserMessage } from '../../src/index.js';
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -311,5 +313,108 @@ describe('steer and queue — Inbox at checkpoints (D2/D4/D22)', () => {
     expect(JSON.stringify(model.doStreamCalls[1]?.prompt)).toContain(
       'from another bind',
     );
+  });
+
+  it('rejects with SessionNotFoundError when meta vanishes before a queued turn', async () => {
+    const inner = memorySessionStore();
+    let dropMeta = false;
+    const store: SessionStore = {
+      createMeta: (meta) => inner.createMeta(meta),
+      getMeta: async (id) => (dropMeta ? null : inner.getMeta(id)),
+      patchMeta: (id, patch) => inner.patchMeta(id, patch),
+      append: (id, records) => inner.append(id, records),
+      read: (id) => inner.read(id),
+      copyPrefix: (from, to, through) => inner.copyPrefix(from, to, through),
+      touch: (id) => inner.touch(id),
+    };
+
+    const model = scriptedModel(
+      {
+        toolCalls: [{ toolCallId: 'c1', toolName: 'ping', input: {} }],
+        initialDelayInMs: 20,
+      },
+      { text: ['first turn done'] },
+      { text: ['should not run'] },
+    );
+    const agent = createAgent({
+      models: { main: model },
+      defaultModel: 'main',
+      store,
+      tools: { ping: pingTool() },
+    });
+    const session = await agent.createSession();
+    const handle = await session.run('first');
+
+    const eventsPromise = (async () => {
+      const out: AriEvent[] = [];
+      for await (const event of handle.events) {
+        out.push(event);
+        if (event.type === 'tool-wave-started') {
+          await session.queue('queued after expire');
+          dropMeta = true;
+        }
+      }
+      return out;
+    })();
+
+    await expect(handle.result).rejects.toBeInstanceOf(SessionNotFoundError);
+    const events = await eventsPromise;
+    expect(events.some((e) => e.type === 'turn-started')).toBe(true);
+    expect(
+      events.filter((e) => e.type === 'turn-started'),
+    ).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({
+      type: 'error',
+      code: 'session-not-found',
+    });
+    expect(model.doStreamCalls).toHaveLength(2);
+  });
+
+  it('rejects with SessionStoreError when getMeta throws during queue drain', async () => {
+    const inner = memorySessionStore();
+    let failGetMeta = false;
+    const store: SessionStore = {
+      createMeta: (meta) => inner.createMeta(meta),
+      getMeta: async (id) => {
+        if (failGetMeta) throw new Error('redis down');
+        return inner.getMeta(id);
+      },
+      patchMeta: (id, patch) => inner.patchMeta(id, patch),
+      append: (id, records) => inner.append(id, records),
+      read: (id) => inner.read(id),
+      copyPrefix: (from, to, through) => inner.copyPrefix(from, to, through),
+      touch: (id) => inner.touch(id),
+    };
+
+    const model = scriptedModel(
+      {
+        toolCalls: [{ toolCallId: 'c1', toolName: 'ping', input: {} }],
+        initialDelayInMs: 20,
+      },
+      { text: ['first turn done'] },
+      { text: ['should not run'] },
+    );
+    const agent = createAgent({
+      models: { main: model },
+      defaultModel: 'main',
+      store,
+      tools: { ping: pingTool() },
+    });
+    const session = await agent.createSession();
+    const handle = await session.run('first');
+
+    void (async () => {
+      for await (const event of handle.events) {
+        if (event.type === 'tool-wave-started') {
+          await session.queue('queued');
+          failGetMeta = true;
+        }
+      }
+    })();
+
+    await expect(handle.result).rejects.toBeInstanceOf(SessionStoreError);
+    const err = await handle.result.catch((error: unknown) => error);
+    expect(err).toMatchObject({ code: 'session-store' });
+    expect((err as SessionStoreError).cause).toBeInstanceOf(Error);
   });
 });

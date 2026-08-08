@@ -465,8 +465,8 @@ a callback (code — never stored on the session). There is deliberately **no mu
 agent-level state object**: cross-session state belongs to the consumer's backend or the
 future memory module keyed on `userId`; ephemeral logic state lives in hook/tool closures.
 **Why:** The metadata bag was readable by hooks but had no public write path — `update`
-closes that gap for system-driven changes (KYC passed, trading enabled) without requiring a
-user message. Registration-vs-selection keeps D14's code/data line type-enforced: a session
+closes that gap for system-driven changes (plan upgraded, feature flag flipped) without
+requiring a user message. Registration-vs-selection keeps D14's code/data line type-enforced: a session
 loadable from Redis can never carry a function. Agent-level mutable state on a process-wide
 singleton is a shared-state bug factory with no owner.
 **Rejected:** Config changes only via `run` overrides (no path for message-less changes);
