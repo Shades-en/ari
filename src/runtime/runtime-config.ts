@@ -11,4 +11,6 @@ export interface RuntimeConfig {
   tools?: Record<string, Tool>;
   instructions?: string;
   maxSteps?: number;
+  /** AI SDK provider retries; default 2 when omitted (D16.2). */
+  maxRetries?: number;
 }

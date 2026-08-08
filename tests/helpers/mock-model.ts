@@ -1,4 +1,4 @@
-import { simulateReadableStream } from 'ai';
+import { APICallError, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 
 /** A tool call the mock model emits in one Step. */
@@ -6,6 +6,13 @@ export interface ScriptedToolCall {
   toolCallId: string;
   toolName: string;
   input: unknown;
+}
+
+/** Reject `doStream` before any chunks (exercises AI SDK retries). */
+export interface ScriptedReject {
+  message: string;
+  isRetryable?: boolean;
+  statusCode?: number;
 }
 
 /** One scripted model response (one Step's worth of stream chunks). */
@@ -16,6 +23,8 @@ export interface TurnScript {
   usage?: { input: number; output: number };
   /** Emit an error chunk after the deltas instead of finishing normally. */
   error?: string;
+  /** Reject the model call entirely (retryable by default). */
+  reject?: ScriptedReject;
   /** Delay before the first chunk (ms) — for halt-mid-stream tests. */
   initialDelayInMs?: number;
   /** Delay between chunks (ms) — for halt-mid-stream tests. */
@@ -86,6 +95,16 @@ function buildChunks(script: TurnScript): StreamChunk[] {
   return chunks;
 }
 
+function rejectError(reject: ScriptedReject): APICallError {
+  return new APICallError({
+    message: reject.message,
+    url: 'https://example.invalid/mock',
+    requestBodyValues: {},
+    statusCode: reject.statusCode ?? 503,
+    isRetryable: reject.isRetryable ?? true,
+  });
+}
+
 /**
  * A scripted AI SDK mock model. Each `run` consumes the next script (the last
  * script repeats). Captured call options are on `.doStreamCalls` — tests use
@@ -96,6 +115,9 @@ export function scriptedModel(...scripts: TurnScript[]): MockLanguageModelV4 {
   return new MockLanguageModelV4({
     doStream: () => {
       const script = scripts[Math.min(call++, scripts.length - 1)] ?? {};
+      if (script.reject !== undefined) {
+        return Promise.reject(rejectError(script.reject));
+      }
       return Promise.resolve({
         stream: simulateReadableStream({
           chunks: buildChunks(script),

@@ -49,6 +49,7 @@ export class Runtime {
     };
     this.gateway = new ProviderGateway(
       resolveDefaultModel(config.models, config.defaultModel),
+      config.maxRetries,
     );
     this.steps = new StepExecutor(this.gateway, this.tools);
   }

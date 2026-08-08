@@ -1,10 +1,8 @@
 /**
  * Typed error hierarchy (design: agent-loop.md D16).
  *
- * The skeleton ships the base class plus the session/config subclasses.
- * Provider-failure classification (`ProviderError` with retry policy) arrives
- * in a later ticket; until then provider failures surface as a plain
- * `AriError` with code `provider-failure`.
+ * Provider failures: AI SDK retries, then {@link ProviderError}.
+ * Store write failures: fail fast as {@link SessionStoreError} (D16.3).
  */
 export type AriErrorCode =
   | 'agent-closed'
@@ -14,7 +12,8 @@ export type AriErrorCode =
   | 'provider-failure'
   | 'session-already-exists'
   | 'session-busy'
-  | 'session-not-found';
+  | 'session-not-found'
+  | 'session-store';
 
 export class AriError extends Error {
   readonly code: AriErrorCode;
@@ -89,7 +88,38 @@ export class AgentClosedError extends AriError {
   }
 }
 
+/**
+ * Provider call failed after AI SDK retries (D16.2). Session is idle with
+ * pre-failure steps persisted — the caller may `run` again on the same session.
+ */
+export class ProviderError extends AriError {
+  constructor(message: string, options?: ErrorOptions) {
+    super('provider-failure', message, options);
+    this.name = 'ProviderError';
+  }
+}
+
+/** Session store write/read failed — fail fast, never run from memory (D16.3). */
+export class SessionStoreError extends AriError {
+  constructor(message: string, options?: ErrorOptions) {
+    super('session-store', message, options);
+    this.name = 'SessionStoreError';
+  }
+}
+
 /** Stable string for unknown thrown values (provider / tool / wrap paths). */
 export function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Wrap an unknown failure as {@link ProviderError}, preserving cause. */
+export function toProviderError(error: unknown): ProviderError {
+  if (error instanceof ProviderError) return error;
+  return new ProviderError(describeError(error), { cause: error });
+}
+
+/** Wrap an unknown store failure as {@link SessionStoreError}. */
+export function toSessionStoreError(error: unknown): SessionStoreError {
+  if (error instanceof SessionStoreError) return error;
+  return new SessionStoreError(describeError(error), { cause: error });
 }
