@@ -2,35 +2,32 @@ import { randomUUID } from 'node:crypto';
 
 import { AgentClosedError } from '../errors.js';
 import { ProviderGateway } from '../provider/gateway.js';
-import { resolveDefaultModel } from '../provider/resolve-model.js';
+import { ModelRegistry } from '../provider/model-registry.js';
 import { ToolRegistry } from '../tools/registry.js';
 
 import { ActiveTurnRegistry } from './active-turn-registry.js';
+import { ConfigResolver } from './config-resolver.js';
+import { runUntilIdle } from './drain-queue.js';
 import { EventChannel } from './event-channel.js';
 import { StepExecutor } from './step-executor.js';
 import { toUserRecord } from './transcript-records.js';
 import { TranscriptWriter } from './transcript-writer.js';
-import { runTurnLoop } from './turn-loop.js';
 
-import type { Inbox } from './inbox.js';
 import type { RuntimeConfig } from './runtime-config.js';
-import type { SessionStore } from '../store/types.js';
+import type { SessionMeta, SessionStore } from '../store/types.js';
 import type {
   SessionConfig,
   TranscriptRecord,
   TurnHandle,
-  TurnResult,
   UserMessageInput,
 } from '../types.js';
 
 /**
- * Agent-scoped loop entry (D28): store, provider gateway, tools, defaults,
- * active-turn registry, and the turn loop (including DrainQueue — D22).
+ * Agent-scoped loop entry (D28): store, registries, defaults, active-turn
+ * registry, and the turn loop (including DrainQueue — D22).
  */
 export class Runtime {
-  private readonly gateway: ProviderGateway;
-  private readonly tools: ToolRegistry;
-  private readonly defaults: SessionConfig;
+  private readonly resolver: ConfigResolver;
   private readonly steps: StepExecutor;
   private readonly turns = new ActiveTurnRegistry();
   private closed = false;
@@ -39,34 +36,41 @@ export class Runtime {
     private readonly store: SessionStore,
     config: RuntimeConfig,
   ) {
-    this.tools = new ToolRegistry(config.tools ?? {});
-    this.defaults = {
+    const models = new ModelRegistry(config.models, config.defaultModel);
+    const tools = new ToolRegistry(config.tools ?? {});
+    // Serializable defaults only — instructions (string or callback) resolve
+    // separately so a callback is never folded into session selections.
+    const defaults: SessionConfig = {
       model: config.defaultModel,
-      ...(config.instructions !== undefined
-        ? { instructions: config.instructions }
-        : {}),
       ...(config.maxSteps !== undefined ? { maxSteps: config.maxSteps } : {}),
+      ...(config.modelParams !== undefined
+        ? { modelParams: config.modelParams }
+        : {}),
     };
-    this.gateway = new ProviderGateway(
-      resolveDefaultModel(config.models, config.defaultModel),
-      config.maxRetries,
+    this.resolver = new ConfigResolver(
+      store,
+      models,
+      tools,
+      defaults,
+      config.instructions,
     );
-    this.steps = new StepExecutor(this.gateway, this.tools);
+    this.steps = new StepExecutor(new ProviderGateway(config.maxRetries), tools);
   }
 
   /**
-   * Start a turn. Emits turn-started and returns the handle synchronously
-   * (session.run resolves then, D27); steps continue asynchronously. `result`
-   * resolves at Idle after queued turns drain (D22).
+   * Start a turn. Resolves at turn-started (D27); ConfigError / SessionBusy
+   * reject before any event. Turn overrides write back to meta after claim.
    */
-  start(
+  async start(
     sessionId: string,
     records: TranscriptRecord[],
     message: UserMessageInput,
-    sessionConfig: SessionConfig = {},
-  ): TurnHandle {
+    meta: SessionMeta,
+    turnConfig?: SessionConfig,
+  ): Promise<TurnHandle> {
     if (this.closed) throw new AgentClosedError();
 
+    const resolved = this.resolver.resolve(meta, turnConfig);
     const turnId = randomUUID();
     const channel = new EventChannel();
     const writer = new TranscriptWriter(this.store, sessionId);
@@ -75,21 +79,37 @@ export class Runtime {
     const done = new Promise<void>((resolve) => {
       release = resolve;
     });
+    // Avoid unhandled rejection if nobody awaits `done` (close drains it).
+    done.catch(() => undefined);
     const { abort, inbox } = this.turns.claim(sessionId, done);
+
+    try {
+      if (turnConfig !== undefined) {
+        await this.resolver.persist(sessionId, resolved.selections);
+      }
+    } catch (error) {
+      this.turns.release(sessionId);
+      release();
+      throw error;
+    }
 
     const userRecord = toUserRecord(message, turnId);
     channel.emit({ type: 'turn-started', sessionId, turnId });
     writer.beginUserPersist(userRecord);
 
-    const result = this.runUntilIdle({
+    const result = runUntilIdle({
       sessionId,
       turnId,
       channel,
       writer,
       inbox,
       context: [...records, userRecord],
-      sessionConfig,
+      resolved,
+      metadata: meta.metadata ?? {},
       abortSignal: abort.signal,
+      steps: this.steps,
+      resolver: this.resolver,
+      store: this.store,
     }).finally(() => {
       this.turns.release(sessionId);
       release();
@@ -108,7 +128,7 @@ export class Runtime {
     sessionId: string,
     message: UserMessageInput,
   ): Promise<{ messageId: string }> {
-    // then() so sync NoActiveTurnError becomes a rejection (not a throw).
+    // Defer so sync throws become rejections (not call-site throws).
     return Promise.resolve().then(() => this.turns.steer(sessionId, message));
   }
 
@@ -122,80 +142,20 @@ export class Runtime {
     );
   }
 
-  /** Idempotent halt (D3): idle → false; running → discard inbox + abort. */
+  update(
+    sessionId: string,
+    patch: { config?: SessionConfig; metadata?: Record<string, unknown> },
+  ): Promise<void> {
+    return this.resolver.update(sessionId, patch);
+  }
+
   halt(sessionId: string): { halted: boolean } {
     return this.turns.halt(sessionId);
   }
 
-  /** Stop accepting turns; halt running ones and wait for Idle (issue #15). */
   async close(): Promise<void> {
     this.closed = true;
     this.turns.haltAll();
     await this.turns.drain();
-  }
-
-  /** Run turns until the Inbox queue is empty — one handle, one Idle (D22). */
-  private async runUntilIdle(args: {
-    sessionId: string;
-    turnId: string;
-    channel: EventChannel;
-    writer: TranscriptWriter;
-    inbox: Inbox;
-    context: TranscriptRecord[];
-    sessionConfig: SessionConfig;
-    abortSignal: AbortSignal;
-  }): Promise<TurnResult> {
-    let turnId = args.turnId;
-    let last: TurnResult;
-
-    for (;;) {
-      const effective: SessionConfig = {
-        ...this.defaults,
-        ...args.sessionConfig,
-      };
-      try {
-        last = await runTurnLoop({
-          sessionId: args.sessionId,
-          turnId,
-          channel: args.channel,
-          writer: args.writer,
-          contextRecords: args.context,
-          effectiveSessionConfig: effective,
-          abortSignal: args.abortSignal,
-          steps: this.steps,
-          inbox: args.inbox,
-        });
-      } catch (error) {
-        args.channel.close();
-        throw error;
-      }
-
-      if (last.outcome === 'halted' || args.abortSignal.aborted) {
-        args.inbox.discard();
-        args.channel.close();
-        return last;
-      }
-
-      const next = args.inbox.takeNextQueued();
-      if (next === undefined) {
-        args.channel.close();
-        return last;
-      }
-
-      turnId = randomUUID();
-      const userRecord = toUserRecord(next.message, turnId);
-      userRecord.id = next.messageId;
-      args.channel.emit({
-        type: 'turn-started',
-        sessionId: args.sessionId,
-        turnId,
-      });
-      args.writer.beginUserPersist(userRecord);
-      args.context.push(userRecord);
-      if (next.config !== undefined) {
-        args.sessionConfig = { ...args.sessionConfig, ...next.config };
-      }
-      args.inbox.resetAbsorb();
-    }
   }
 }

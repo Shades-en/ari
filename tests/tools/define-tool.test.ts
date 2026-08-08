@@ -9,6 +9,7 @@ const ctx: ToolContext = {
   sessionId: 's',
   turnId: 't',
   abortSignal: new AbortController().signal,
+  metadata: {},
 };
 
 describe('defineTool (D29)', () => {

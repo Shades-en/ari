@@ -3,12 +3,14 @@ import type { FlexibleSchema } from 'ai';
 
 /**
  * Context passed to tool `execute`. Assembled at the tool boundary from the
- * turn's session/turn ids and halt signal (D3).
+ * turn's session/turn ids, halt signal (D3), and session metadata (D26).
  */
 export interface ToolContext {
   sessionId: string;
   turnId: string;
   abortSignal: AbortSignal;
+  /** Session metadata bag — readable by tools; ari never interprets it (D13/D26). */
+  metadata: Record<string, unknown>;
 }
 
 /**

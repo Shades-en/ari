@@ -1,16 +1,13 @@
 import { ToolPhase } from './tool-phase.js';
 import { toAssistantRecord } from './transcript-records.js';
 
+import type { ResolvedTurnConfig } from './config-resolver.js';
 import type { EventChannel } from './event-channel.js';
 import type { TranscriptWriter } from './transcript-writer.js';
 import type { ProviderGateway } from '../provider/gateway.js';
 import type { ToolContext } from '../tools/define-tool.js';
 import type { ToolRegistry } from '../tools/registry.js';
-import type {
-  SessionConfig,
-  TokenUsage,
-  TranscriptRecord,
-} from '../types.js';
+import type { TokenUsage, TranscriptRecord } from '../types.js';
 
 export interface StepResult {
   text: string;
@@ -27,7 +24,7 @@ export class StepExecutor {
 
   constructor(
     private readonly gateway: ProviderGateway,
-    private readonly tools: ToolRegistry,
+    tools: ToolRegistry,
   ) {
     this.toolsPhase = new ToolPhase(tools);
   }
@@ -37,22 +34,23 @@ export class StepExecutor {
     channel: EventChannel,
     writer: TranscriptWriter,
     context: TranscriptRecord[],
-    effectiveSessionConfig: SessionConfig,
+    resolved: ResolvedTurnConfig,
     sessionId: string,
+    metadata: Record<string, unknown>,
     /** Turn-level halt signal — model stream first; packaged into ToolContext only for tools (D3). */
     abortSignal: AbortSignal,
     stepIndex: number,
   ): Promise<StepResult> {
-    // Fresh each step so later narrowing / extra tool sources stay correct (D14).
-    const providerTools = this.tools.toProviderTools();
     const outcome = await this.gateway.streamStep(
       {
+        model: resolved.model,
         records: context,
-        ...(effectiveSessionConfig.instructions !== undefined
-          ? { instructions: effectiveSessionConfig.instructions }
+        tools: resolved.tools,
+        ...(resolved.instructions !== undefined
+          ? { instructions: resolved.instructions }
           : {}),
-        ...(Object.keys(providerTools).length > 0
-          ? { tools: providerTools }
+        ...(resolved.modelParams !== undefined
+          ? { modelParams: resolved.modelParams }
           : {}),
       },
       {
@@ -79,7 +77,12 @@ export class StepExecutor {
       return stepResult(outcome, false, false);
     }
 
-    const toolCtx: ToolContext = { sessionId, turnId, abortSignal };
+    const toolCtx: ToolContext = {
+      sessionId,
+      turnId,
+      abortSignal,
+      metadata,
+    };
     const abortedInTools = await this.toolsPhase.run(
       turnId,
       channel,

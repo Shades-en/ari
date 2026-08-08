@@ -8,6 +8,8 @@ import type { SessionStore } from './store/types.js';
 import type { Tool } from './tools/define-tool.js';
 import type {
   CreateSessionOptions,
+  Instructions,
+  ModelParams,
   TurnHandle,
   TurnResult,
   UserMessageInput,
@@ -17,18 +19,19 @@ import type { LanguageModel } from 'ai';
 /**
  * Agent construction config. Models are registered BY NAME — sessions store
  * names (data), code holds instances (D14/D20). `LanguageModel` is the one
- * external type on the surface (ADR-0001). Tools are code-registered here via
- * `defineTool` (D14). Serializable defaults merge under session config at
- * turn start (D14).
+ * external type on the surface (ADR-0001). Tools are code-registered here;
+ * serializable defaults merge under session config at turn start (D14).
+ * `instructions` may be a callback (agent code); session overrides are strings.
  */
 export interface AgentConfig {
   models: Record<string, LanguageModel>;
   defaultModel: string;
   store?: SessionStore;
-  instructions?: string;
+  instructions?: Instructions;
   tools?: Record<string, Tool>;
   /** Per-turn step cap; default 25 (D16.5 runaway guard). */
   maxSteps?: number;
+  modelParams?: ModelParams;
   /**
    * Bounded provider retries (AI SDK `maxRetries`). Omit for the SDK default
    * of 2 with exponential backoff (D16.2). Set `0` to disable retries.
@@ -149,6 +152,9 @@ export function createAgent(config: AgentConfig): Agent {
       ? { instructions: config.instructions }
       : {}),
     ...(config.maxSteps !== undefined ? { maxSteps: config.maxSteps } : {}),
+    ...(config.modelParams !== undefined
+      ? { modelParams: config.modelParams }
+      : {}),
     ...(config.maxRetries !== undefined
       ? { maxRetries: config.maxRetries }
       : {}),
