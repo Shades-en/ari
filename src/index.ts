@@ -19,9 +19,11 @@ export {
   AriError,
   ConfigError,
   NoActiveTurnError,
+  ProviderError,
   SessionAlreadyExistsError,
   SessionBusyError,
   SessionNotFoundError,
+  SessionStoreError,
 } from './errors.js';
 
 export type { AriErrorCode } from './errors.js';

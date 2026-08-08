@@ -1,6 +1,6 @@
 import { streamText } from 'ai';
 
-import { AriError, describeError } from '../errors.js';
+import { toProviderError } from '../errors.js';
 import { asJsonValue } from '../utils.js';
 
 import type {
@@ -37,13 +37,14 @@ export interface StepInput {
 }
 
 /**
- * The AI SDK seam (ADR-0001): the only class that talks to `streamText`.
- * One model call per invocation — ari owns the multi-step loop (schema-only
- * tools, execute outside the SDK). Model is ctor-fixed today (#18 may pass
- * per-call models on {@link StepInput}).
+ * The AI SDK seam (ADR-0001): one `streamText` call per Step. Ari owns the
+ * multi-step loop; retries are AI SDK's (`maxRetries`, default 2).
  */
 export class ProviderGateway {
-  constructor(private readonly model: LanguageModel) {}
+  constructor(
+    private readonly model: LanguageModel,
+    private readonly maxRetries?: number,
+  ) {}
 
   async streamStep(
     input: StepInput,
@@ -54,6 +55,7 @@ export class ProviderGateway {
       model: this.model,
       messages: toModelMessages(input.records),
       abortSignal,
+      ...(this.maxRetries !== undefined ? { maxRetries: this.maxRetries } : {}),
       ...(input.instructions !== undefined
         ? { system: input.instructions }
         : {}),
@@ -93,9 +95,7 @@ export class ProviderGateway {
           aborted = true;
           break;
         case 'error':
-          throw new AriError('provider-failure', describeError(part.error), {
-            cause: part.error,
-          });
+          throw toProviderError(part.error);
         default:
           break;
       }

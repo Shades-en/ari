@@ -29,6 +29,11 @@ export interface AgentConfig {
   tools?: Record<string, Tool>;
   /** Per-turn step cap; default 25 (D16.5 runaway guard). */
   maxSteps?: number;
+  /**
+   * Bounded provider retries (AI SDK `maxRetries`). Omit for the SDK default
+   * of 2 with exponential backoff (D16.2). Set `0` to disable retries.
+   */
+  maxRetries?: number;
 }
 
 /**
@@ -144,6 +149,9 @@ export function createAgent(config: AgentConfig): Agent {
       ? { instructions: config.instructions }
       : {}),
     ...(config.maxSteps !== undefined ? { maxSteps: config.maxSteps } : {}),
+    ...(config.maxRetries !== undefined
+      ? { maxRetries: config.maxRetries }
+      : {}),
   });
 
   return new Agent(store, lifecycle, runtime);
