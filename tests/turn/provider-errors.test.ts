@@ -173,6 +173,40 @@ describe('store write failure (D16.3)', () => {
     const records = await session.transcript();
     expect(records.map((r) => r.role)).toEqual(['user']);
   });
+
+  it('prefers SessionStoreError when user persist and provider both fail', async () => {
+    const inner = memorySessionStore();
+    const store: SessionStore = {
+      createMeta: (meta) => inner.createMeta(meta),
+      getMeta: (id) => inner.getMeta(id),
+      patchMeta: (id, patch) => inner.patchMeta(id, patch),
+      read: (id) => inner.read(id),
+      copyPrefix: (from, to, through) => inner.copyPrefix(from, to, through),
+      touch: (id) => inner.touch(id),
+      append: () => Promise.reject(new Error('disk full')),
+    };
+
+    const agent = createAgent({
+      models: {
+        main: scriptedModel({
+          reject: { message: 'also-down', isRetryable: true },
+        }),
+      },
+      defaultModel: 'main',
+      store,
+      maxRetries: 0,
+    });
+    const session = await agent.createSession();
+    const handle = await session.run('hello');
+
+    await expect(handle.result).rejects.toBeInstanceOf(SessionStoreError);
+    await expect(handle.result).rejects.not.toBeInstanceOf(ProviderError);
+    const events = await collect(handle.events);
+    expect(events.at(-1)).toMatchObject({
+      type: 'error',
+      code: 'session-store',
+    });
+  });
 });
 
 describe('non-errors remain outcomes (D16.5 regression)', () => {

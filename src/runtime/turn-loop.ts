@@ -1,4 +1,4 @@
-import { AriError, toProviderError } from '../errors.js';
+import { AriError, toProviderError, toSessionStoreError } from '../errors.js';
 
 import { absorbSteered } from './checkpoint-gate.js';
 import { addUsage, zeroUsage } from './token-usage.js';
@@ -99,10 +99,18 @@ export async function runTurnLoop(args: {
     });
   } catch (error) {
     // Preserve typed AriErrors (ProviderError, SessionStoreError, …);
-    // unknown failures are provider-shaped (D16.2).
-    const ariError =
+    // unknown failures are provider-shaped (D16.2). Store settle failure
+    // wins — fail fast over a retryable-looking ProviderError (D16.3).
+    let ariError =
       error instanceof AriError ? error : toProviderError(error);
-    await writer.settle().catch(() => undefined);
+    try {
+      await writer.settle();
+    } catch (storeError) {
+      ariError =
+        storeError instanceof AriError
+          ? storeError
+          : toSessionStoreError(storeError);
+    }
     channel.emit({
       type: 'error',
       turnId,
