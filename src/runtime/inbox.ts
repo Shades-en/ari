@@ -63,6 +63,11 @@ export class Inbox {
     return out;
   }
 
+  /** Front queued message without removing — DrainQueue loads meta before take. */
+  peekNextQueued(): InboxMessage | undefined {
+    return this.queued[0];
+  }
+
   takeNextQueued(): InboxMessage | undefined {
     return this.queued.shift();
   }

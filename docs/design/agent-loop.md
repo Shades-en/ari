@@ -316,9 +316,10 @@ to special-case null).
 ### D14 — Config precedence and switching
 **What:** `turn-level override > session config (Redis meta) > agent defaults (code)`.
 Model/params/system-prompt changes apply at turn boundaries only — a turn carrying overrides
-updates session meta at turn start. System prompt may be a registered template reference
-(name + params) or raw text. Tool *implementations* are code-registered at agent
-construction; sessions/turns select or narrow the active set, never define new code.
+updates session meta at turn start. System prompt on the agent may be raw text or a
+callback over session ctx (code); session/turn overrides are plain strings only (data).
+Tool *implementations* are code-registered at agent construction; sessions/turns select
+or narrow the active set, never define new code.
 **Why:** Mid-turn model switching has no coherent semantics (half a turn on each model);
 sessions are data, tools are code — a session must be loadable from Redis without executing
 anything.

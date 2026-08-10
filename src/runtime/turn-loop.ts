@@ -3,15 +3,12 @@ import { AriError, toProviderError, toSessionStoreError } from '../errors.js';
 import { absorbSteered } from './checkpoint-gate.js';
 import { addUsage, zeroUsage } from './token-usage.js';
 
+import type { ResolvedTurnConfig } from './config-resolver.js';
 import type { EventChannel } from './event-channel.js';
 import type { Inbox } from './inbox.js';
 import type { StepExecutor } from './step-executor.js';
 import type { TranscriptWriter } from './transcript-writer.js';
-import type {
-  SessionConfig,
-  TranscriptRecord,
-  TurnResult,
-} from '../types.js';
+import type { TranscriptRecord, TurnResult } from '../types.js';
 
 const DEFAULT_MAX_STEPS = 25;
 
@@ -22,7 +19,8 @@ export async function runTurnLoop(args: {
   channel: EventChannel;
   writer: TranscriptWriter;
   contextRecords: TranscriptRecord[];
-  effectiveSessionConfig: SessionConfig;
+  resolved: ResolvedTurnConfig;
+  metadata: Record<string, unknown>;
   abortSignal: AbortSignal;
   steps: StepExecutor;
   inbox: Inbox;
@@ -32,12 +30,13 @@ export async function runTurnLoop(args: {
     turnId,
     channel,
     writer,
-    effectiveSessionConfig,
+    resolved,
+    metadata,
     abortSignal,
     steps,
     inbox,
   } = args;
-  const maxSteps = effectiveSessionConfig.maxSteps ?? DEFAULT_MAX_STEPS;
+  const maxSteps = resolved.maxSteps ?? DEFAULT_MAX_STEPS;
   let text = '';
   let reasoning = '';
   let usage = zeroUsage();
@@ -57,8 +56,9 @@ export async function runTurnLoop(args: {
         channel,
         writer,
         context,
-        effectiveSessionConfig,
+        resolved,
         sessionId,
+        metadata,
         abortSignal,
         stepIndex,
       );

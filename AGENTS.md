@@ -23,7 +23,8 @@ Record **why** alongside **what**: a change that deviates from a frozen decision
 
 ## File size
 
-- Keep each file under **200 lines**. Split modules when a file grows past that.
+- Keep each **`src/`** file under **200 lines**. Split modules when a file grows past that.
+- **`examples/`** may exceed 200 lines when the teaching UX needs it (interactive REPLs, live streaming) — length for a reason, not padding. Do not add filler to "match" a long example.
 
 ## Validation after changes
 
@@ -48,7 +49,8 @@ When a public feature lands (new verb, event, or consumer-facing error), ship an
 `examples/` file that teaches **consuming-service developers** how to use it — not
 optional polish. Lead with call-site mental model and when to use the API (UI → verb
 mapping, SSE vs `sessionId`-only routes); skip issue/ADR/acceptance-criteria framing.
-Stay product-neutral; match existing example style; keep the file under **200 lines**.
+Stay product-neutral; match existing example style. Prefer concise demos; go longer
+only when interactivity or streaming UX earns the lines (see File size).
 Run with `OPENAI_API_KEY=… pnpm example examples/<name>.ts`.
 
 ## Branches and PRs

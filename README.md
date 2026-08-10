@@ -1,6 +1,6 @@
 # Ari
 
-**Agent Runtime Infrastructure** — a multi-purpose agent framework designed for performance, freedom, and flexibility.
+**Agent Runtime Interface** — a multi-purpose agent framework designed for performance, freedom, and flexibility.
 
 ## Setup
 

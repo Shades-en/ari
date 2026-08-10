@@ -16,6 +16,7 @@ function ctx() {
     sessionId: 's1',
     turnId: 't1',
     abortSignal: new AbortController().signal,
+    metadata: {},
   };
 }
 

@@ -29,8 +29,8 @@ export interface AgentConfig {
   models: Record<string, LanguageModel>;
   defaultModel: string;                        // key into `models`
   store?: SessionStore;                        // default: memorySessionStore()
-  instructions?: string | PromptRef;
-  prompts?: Record<string, PromptTemplate>;
+  /** String, or (ctx) => string — callback is agent code, never stored in meta. */
+  instructions?: string | ((ctx: InstructionsContext) => string);
   tools?: Record<string, Tool>;                // via defineTool(); name = record key (D29)
   hooks?: Hooks;                               // 8 points (D11)
   maxSteps?: number;                           // 25
@@ -100,7 +100,6 @@ export interface Session {
 export interface SessionConfig {               // effective config = session meta at turn start,
                                                // over agent defaults; last write wins (D26)
   model?: string;                              // NAME in the registry — Redis-serializable (D20)
-  instructions?: string | PromptRef;
   tools?: string[];                            // narrowing only (D14)
   maxSteps?: number;
   compaction?: { threshold?: number; verbatimTail?: number; model?: string };
@@ -213,9 +212,6 @@ classDiagram
     class ModelRegistry {
         name → LanguageModel instance (D20)
     }
-    class PromptRegistry {
-        named templates; ref rendering
-    }
     class ToolRegistry {
         tool defs; effect defaulting; active-set narrowing
     }
@@ -274,7 +270,6 @@ classDiagram
     ActiveTurnRegistry --> Inbox
     ActiveTurnRegistry --> Runtime
     ConfigResolver --> ModelRegistry
-    ConfigResolver --> PromptRegistry
     ConfigResolver --> ToolRegistry
     ConfigResolver --> SessionStore : meta write-back
 
@@ -463,14 +458,15 @@ whose boundary the config applies at — symmetric with `run`. `steer` cannot: i
 already-running turn, whose config is locked. So the config carriers are `run`, `queue`, and
 `update()`; `steer` is message-only.
 Session config carries **only serializable selections** — model *names*, tool *name lists*,
-prompt *refs* — pointing into the agent's code registries; tool selection removes tools from
-the model's context entirely, while hooks veto conditionally at call time (complementary,
-not redundant). There is deliberately **no mutable agent-level state object**: cross-session
-state belongs to the consumer's backend or the future memory module keyed on
-`userId`; ephemeral logic state lives in hook/tool closures.
+`instructions` *strings*, `modelParams` — pointing into the agent's code registries where
+needed; tool selection removes tools from the model's context entirely, while hooks veto
+conditionally at call time (complementary, not redundant). Agent `instructions` may also be
+a callback (code — never stored on the session). There is deliberately **no mutable
+agent-level state object**: cross-session state belongs to the consumer's backend or the
+future memory module keyed on `userId`; ephemeral logic state lives in hook/tool closures.
 **Why:** The metadata bag was readable by hooks but had no public write path — `update`
-closes that gap for system-driven changes (KYC passed, trading enabled) without requiring a
-user message. Registration-vs-selection keeps D14's code/data line type-enforced: a session
+closes that gap for system-driven changes (plan upgraded, feature flag flipped) without
+requiring a user message. Registration-vs-selection keeps D14's code/data line type-enforced: a session
 loadable from Redis can never carry a function. Agent-level mutable state on a process-wide
 singleton is a shared-state bug factory with no owner.
 **Rejected:** Config changes only via `run` overrides (no path for message-less changes);

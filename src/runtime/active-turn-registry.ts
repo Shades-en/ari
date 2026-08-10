@@ -32,8 +32,6 @@ export class ActiveTurnRegistry {
     const abort = new AbortController();
     const inbox = new Inbox();
     this.active.set(sessionId, { abort, inbox, done });
-    // Avoid unhandled rejection if nobody awaits `done` (close drains it).
-    done.catch(() => undefined);
     return { abort, inbox };
   }
 

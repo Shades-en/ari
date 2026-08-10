@@ -1,17 +1,15 @@
 import { streamText } from 'ai';
 
 import { toProviderError } from '../errors.js';
-import { asJsonValue } from '../utils.js';
+
+import { toModelMessages } from './to-model-messages.js';
 
 import type {
-  AssistantMessage,
+  ModelParams,
   TokenUsage,
-  ToolResultPart,
   TranscriptRecord,
-  UserMessage,
 } from '../types.js';
-import type { JsonValue } from '../utils.js';
-import type { LanguageModel, ModelMessage, ToolSet } from 'ai';
+import type { LanguageModel, ToolSet } from 'ai';
 
 /** One tool call requested by the model in a Step. */
 export interface StepToolCall {
@@ -31,9 +29,11 @@ export interface StepOutcome {
 }
 
 export interface StepInput {
+  model: LanguageModel;
   instructions?: string;
   records: TranscriptRecord[];
   tools?: ToolSet;
+  modelParams?: ModelParams;
 }
 
 /**
@@ -41,10 +41,7 @@ export interface StepInput {
  * multi-step loop; retries are AI SDK's (`maxRetries`, default 2).
  */
 export class ProviderGateway {
-  constructor(
-    private readonly model: LanguageModel,
-    private readonly maxRetries?: number,
-  ) {}
+  constructor(private readonly maxRetries?: number) {}
 
   async streamStep(
     input: StepInput,
@@ -52,7 +49,7 @@ export class ProviderGateway {
     abortSignal: AbortSignal,
   ): Promise<StepOutcome> {
     const result = streamText({
-      model: this.model,
+      model: input.model,
       messages: toModelMessages(input.records),
       abortSignal,
       ...(this.maxRetries !== undefined ? { maxRetries: this.maxRetries } : {}),
@@ -60,6 +57,7 @@ export class ProviderGateway {
         ? { system: input.instructions }
         : {}),
       ...(input.tools !== undefined ? { tools: input.tools } : {}),
+      ...spreadModelParams(input.modelParams),
       onError: () => {
         // handled via the stream 'error' part
       },
@@ -111,79 +109,6 @@ export class ProviderGateway {
   }
 }
 
-/**
- * Transcript → Context projection: message records become model messages;
- * assistant reasoning is stored but not re-sent. Compaction-aware derivation
- * replaces this in the compaction ticket.
- */
-function toModelMessages(records: TranscriptRecord[]): ModelMessage[] {
-  const messages: ModelMessage[] = [];
-  for (const record of records) {
-    if (record.role === 'user') {
-      messages.push({ role: 'user', content: textContent(record) });
-      continue;
-    }
-    if (record.role === 'assistant') {
-      const content = assistantContent(record);
-      if (content.length > 0) messages.push({ role: 'assistant', content });
-      continue;
-    }
-    messages.push({
-      role: 'tool',
-      content: record.parts.map((part) => ({
-        type: 'tool-result' as const,
-        toolCallId: part.toolCallId,
-        toolName: part.toolName,
-        output: toolResultOutput(part),
-      })),
-    });
-  }
-  return messages;
-}
-
-function toolResultOutput(
-  part: ToolResultPart,
-):
-  | { type: 'error-text'; value: string }
-  | { type: 'json'; value: JsonValue } {
-  if (part.isError) {
-    return { type: 'error-text', value: String(part.output) };
-  }
-  // Defense in depth for rehydrated transcripts that skipped ToolInvoker.
-  const json = asJsonValue(part.output);
-  if (!json.ok) {
-    return { type: 'error-text', value: json.message };
-  }
-  return { type: 'json', value: json.value };
-}
-
-function textContent(record: UserMessage): string {
-  return record.parts.map((part) => part.text).join('');
-}
-
-type AssistantContentPart =
-  | { type: 'text'; text: string }
-  | { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown };
-
-function assistantContent(record: AssistantMessage): AssistantContentPart[] {
-  const content: AssistantContentPart[] = [];
-  for (const part of record.parts) {
-    if (part.type === 'text' && part.text !== '') {
-      content.push({ type: 'text', text: part.text });
-    } else if (part.type === 'tool-call' && record.interrupted !== true) {
-      // Halt mid-tools persists tool-call parts without results (D3). Providers
-      // require matched pairs — omit dangling calls from the next model context.
-      content.push({
-        type: 'tool-call',
-        toolCallId: part.toolCallId,
-        toolName: part.toolName,
-        input: part.input,
-      });
-    }
-  }
-  return content;
-}
-
 function mapUsage(usage: {
   inputTokens: number | undefined;
   outputTokens: number | undefined;
@@ -195,5 +120,36 @@ function mapUsage(usage: {
     inputTokens,
     outputTokens,
     totalTokens: usage.totalTokens ?? inputTokens + outputTokens,
+  };
+}
+
+/** Forward known CallSettings fields; leave providerOptions opaque. */
+function spreadModelParams(
+  params: ModelParams | undefined,
+): Record<string, unknown> {
+  if (params === undefined) return {};
+  const {
+    temperature,
+    maxOutputTokens,
+    topP,
+    topK,
+    presencePenalty,
+    frequencyPenalty,
+    stopSequences,
+    seed,
+    headers,
+    providerOptions,
+  } = params;
+  return {
+    ...(temperature !== undefined ? { temperature } : {}),
+    ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+    ...(topP !== undefined ? { topP } : {}),
+    ...(topK !== undefined ? { topK } : {}),
+    ...(presencePenalty !== undefined ? { presencePenalty } : {}),
+    ...(frequencyPenalty !== undefined ? { frequencyPenalty } : {}),
+    ...(stopSequences !== undefined ? { stopSequences } : {}),
+    ...(seed !== undefined ? { seed } : {}),
+    ...(headers !== undefined ? { headers } : {}),
+    ...(providerOptions !== undefined ? { providerOptions } : {}),
   };
 }

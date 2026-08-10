@@ -21,27 +21,34 @@ export class Session {
     private readonly runtime: Runtime,
   ) {}
 
-  /** Starts a Turn. Resolves at turn-started; rejects with typed errors before any event (D27). */
-  async run(message: UserMessageInput): Promise<TurnHandle> {
-    // One store read on the latency-critical path (D6); typed failures
-    // reject here, before any event exists (D27).
+  /**
+   * Starts a Turn. Optional config patches session meta at turn start (D26).
+   * Resolves at turn-started; rejects with typed errors before any event (D27).
+   */
+  async run(
+    message: UserMessageInput,
+    config?: SessionConfig,
+  ): Promise<TurnHandle> {
     const { meta, records } = await this.lifecycle.load(this.id);
-    return this.runtime.start(this.id, records, message, meta.config ?? {});
+    return this.runtime.start(this.id, records, message, meta, config);
   }
 
   /**
    * Non-streaming sugar (D10): `run` then await `handle.result`. Same loop —
    * no separate execution path. Use `run` when you need events / halt.
    */
-  async complete(message: UserMessageInput): Promise<TurnResult> {
-    const handle = await this.run(message);
+  async complete(
+    message: UserMessageInput,
+    config?: SessionConfig,
+  ): Promise<TurnResult> {
+    const handle = await this.run(message, config);
     return handle.result;
   }
 
   /**
-   * Join the running turn at the next Checkpoint (D4). Rejects with
-   * {@link NoActiveTurnError} when idle. After the last checkpoint, accepted
-   * steers convert to queue so they are not lost.
+   * Join the running turn at the next Checkpoint (D4). Message-only — config
+   * is locked for the running turn (D26). Rejects with {@link NoActiveTurnError}
+   * when idle.
    */
   steer(message: UserMessageInput): Promise<{ messageId: string }> {
     return this.runtime.steer(this.id, message);
@@ -65,6 +72,17 @@ export class Session {
    */
   halt(): Promise<{ halted: boolean }> {
     return Promise.resolve(this.runtime.halt(this.id));
+  }
+
+  /**
+   * Patch session meta between turns — config and/or metadata (D26). Applied
+   * at the next turn start; a running turn's config stays locked (D14).
+   */
+  update(patch: {
+    config?: SessionConfig;
+    metadata?: Record<string, unknown>;
+  }): Promise<void> {
+    return this.runtime.update(this.id, patch);
   }
 
   /** The full append-only Transcript, every record in order. */
