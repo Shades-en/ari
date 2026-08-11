@@ -3,18 +3,17 @@ import { asJsonValue } from '../utils.js';
 import type {
   AssistantMessage,
   ToolResultPart,
-  TranscriptRecord,
+  TranscriptMessage,
   UserMessage,
-} from '../types.js';
+} from '../types/index.js';
 import type { JsonValue } from '../utils.js';
 import type { ModelMessage } from 'ai';
 
 /**
- * Transcript → Context projection: message records become model messages;
- * assistant reasoning is stored but not re-sent. Compaction-aware derivation
- * replaces this in the compaction ticket.
+ * Message records → model messages. Assistant reasoning is stored but not
+ * re-sent. Compaction markers are handled by `deriveModelMessages`.
  */
-export function toModelMessages(records: TranscriptRecord[]): ModelMessage[] {
+export function toModelMessages(records: TranscriptMessage[]): ModelMessage[] {
   const messages: ModelMessage[] = [];
   for (const record of records) {
     if (record.role === 'user') {

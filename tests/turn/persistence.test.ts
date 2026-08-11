@@ -51,10 +51,14 @@ describe('per-step persistence and the transcript', () => {
       copyPrefix: (from, to, through) => inner.copyPrefix(from, to, through),
       touch: (id) => inner.touch(id),
       async append(id, records) {
-        log.push(`append-start:${records.map((r) => r.role).join(',')}`);
+        log.push(
+          `append-start:${records.map((r) => (r.kind === 'message' ? r.role : r.kind)).join(',')}`,
+        );
         await new Promise((resolve) => setTimeout(resolve, 10));
         await inner.append(id, records);
-        log.push(`append-end:${records.map((r) => r.role).join(',')}`);
+        log.push(
+          `append-end:${records.map((r) => (r.kind === 'message' ? r.role : r.kind)).join(',')}`,
+        );
       },
     };
 
@@ -103,12 +107,11 @@ describe('per-step persistence and the transcript', () => {
     await (await resumed.run('second question')).result;
 
     const records = await resumed.transcript();
-    expect(records.map((record) => record.role)).toEqual([
-      'user',
-      'assistant',
-      'user',
-      'assistant',
-    ]);
+    expect(
+      records.map((record) =>
+        record.kind === 'message' ? record.role : record.kind,
+      ),
+    ).toEqual(['user', 'assistant', 'user', 'assistant']);
 
     // The resumed turn's model call must include the first turn's exchange.
     const prompt = JSON.stringify(secondModel.doStreamCalls[0]?.prompt);

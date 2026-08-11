@@ -6,6 +6,7 @@
  */
 export type AriErrorCode =
   | 'agent-closed'
+  | 'compaction-failure'
   | 'config-invalid'
   | 'events-already-consumed'
   | 'no-active-turn'
@@ -104,6 +105,17 @@ export class SessionStoreError extends AriError {
   constructor(message: string, options?: ErrorOptions) {
     super('session-store', message, options);
     this.name = 'SessionStoreError';
+  }
+}
+
+/**
+ * Compaction summarization failed (D16.4). Soft at the loop — emitted as an
+ * `error` event with this code; the turn continues and retries next checkpoint.
+ */
+export class CompactionError extends AriError {
+  constructor(message: string, options?: ErrorOptions) {
+    super('compaction-failure', message, options);
+    this.name = 'CompactionError';
   }
 }
 

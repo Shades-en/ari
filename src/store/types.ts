@@ -1,4 +1,4 @@
-import type { SessionConfig, TokenUsage, TranscriptRecord } from '../types.js';
+import type { SessionConfig, TokenUsage, TranscriptRecord } from '../types/index.js';
 
 /** Session metadata held by the store, separate from the transcript records. */
 export interface SessionMeta {

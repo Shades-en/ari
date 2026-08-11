@@ -2,7 +2,7 @@ import { NoActiveTurnError, SessionBusyError } from '../errors.js';
 
 import { Inbox } from './inbox.js';
 
-import type { SessionConfig, UserMessageInput } from '../types.js';
+import type { SessionConfig, UserMessageInput } from '../types/index.js';
 
 interface ActiveTurn {
   abort: AbortController;
@@ -37,6 +37,11 @@ export class ActiveTurnRegistry {
 
   release(sessionId: string): void {
     this.active.delete(sessionId);
+  }
+
+  /** True while a turn is registered for this session. */
+  isBusy(sessionId: string): boolean {
+    return this.active.has(sessionId);
   }
 
   steer(

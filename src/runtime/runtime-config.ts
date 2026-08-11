@@ -1,5 +1,5 @@
 import type { Tool } from '../tools/define-tool.js';
-import type { Instructions, ModelParams } from '../types.js';
+import type { CompactionConfig, Instructions, ModelParams } from '../types/index.js';
 import type { LanguageModel } from 'ai';
 
 /**
@@ -13,6 +13,7 @@ export interface RuntimeConfig {
   tools?: Record<string, Tool>;
   instructions?: Instructions;
   maxSteps?: number;
+  compaction?: CompactionConfig;
   modelParams?: ModelParams;
   /** AI SDK provider retries; default 2 when omitted (D16.2). */
   maxRetries?: number;

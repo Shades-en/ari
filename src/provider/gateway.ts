@@ -2,13 +2,13 @@ import { streamText } from 'ai';
 
 import { toProviderError } from '../errors.js';
 
-import { toModelMessages } from './to-model-messages.js';
+import { deriveModelMessages } from './context-deriver.js';
 
 import type {
   ModelParams,
   TokenUsage,
   TranscriptRecord,
-} from '../types.js';
+} from '../types/index.js';
 import type { LanguageModel, ToolSet } from 'ai';
 
 /** One tool call requested by the model in a Step. */
@@ -50,7 +50,7 @@ export class ProviderGateway {
   ): Promise<StepOutcome> {
     const result = streamText({
       model: input.model,
-      messages: toModelMessages(input.records),
+      messages: deriveModelMessages(input.records),
       abortSignal,
       ...(this.maxRetries !== undefined ? { maxRetries: this.maxRetries } : {}),
       ...(input.instructions !== undefined
@@ -106,6 +106,39 @@ export class ProviderGateway {
       toolCalls,
       ...(aborted || abortSignal.aborted ? { aborted: true as const } : {}),
     };
+  }
+
+  /**
+   * Collect a full text completion (used for compaction summarization). Still
+   * streams internally (D10) — callers only see the assembled string.
+   */
+  async completeText(
+    input: {
+      model: LanguageModel;
+      instructions?: string;
+      prompt: string;
+    },
+    abortSignal: AbortSignal,
+  ): Promise<string> {
+    const result = streamText({
+      model: input.model,
+      messages: [{ role: 'user', content: input.prompt }],
+      abortSignal,
+      ...(this.maxRetries !== undefined ? { maxRetries: this.maxRetries } : {}),
+      ...(input.instructions !== undefined
+        ? { system: input.instructions }
+        : {}),
+      onError: () => {
+        // handled via the stream 'error' part
+      },
+    });
+
+    let text = '';
+    for await (const part of result.stream) {
+      if (part.type === 'text-delta') text += part.text;
+      else if (part.type === 'error') throw toProviderError(part.error);
+    }
+    return text;
   }
 }
 

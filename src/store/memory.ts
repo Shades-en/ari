@@ -1,7 +1,7 @@
 import { SessionAlreadyExistsError, SessionNotFoundError } from '../errors.js';
 
 import type { SessionMeta, SessionMetaPatch, SessionStore } from './types.js';
-import type { TranscriptRecord } from '../types.js';
+import type { TranscriptRecord } from '../types/index.js';
 
 interface StoredSession {
   meta: SessionMeta;

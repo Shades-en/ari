@@ -91,7 +91,9 @@ describe('steer and queue — Inbox at checkpoints (D2/D4/D22)', () => {
     const transcript = await session.transcript();
     const steeredMsg = transcript.find(
       (r): r is UserMessage =>
-        r.role === 'user' && r.parts[0]?.text === 'actually do Y',
+        r.kind === 'message' &&
+        r.role === 'user' &&
+        r.parts[0]?.text === 'actually do Y',
     );
     expect(steeredMsg).toMatchObject({
       id: messageId,
@@ -217,7 +219,10 @@ describe('steer and queue — Inbox at checkpoints (D2/D4/D22)', () => {
     const transcript = await session.transcript();
     expect(
       transcript.some(
-        (r) => r.role === 'user' && r.parts[0]?.text === 'do this next',
+        (r) =>
+          r.kind === 'message' &&
+          r.role === 'user' &&
+          r.parts[0]?.text === 'do this next',
       ),
     ).toBe(true);
   });
@@ -257,6 +262,7 @@ describe('steer and queue — Inbox at checkpoints (D2/D4/D22)', () => {
     expect(
       transcript.some(
         (r) =>
+          r.kind === 'message' &&
           r.role === 'user' &&
           (r.parts[0]?.text === 'after halt this must die' ||
             r.parts[0]?.text === 'also discarded'),

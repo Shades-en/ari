@@ -3,7 +3,7 @@ import { AriError, toSessionStoreError } from '../errors.js';
 import { toAssistantRecord } from './transcript-records.js';
 
 import type { SessionStore } from '../store/types.js';
-import type { TokenUsage, TranscriptRecord } from '../types.js';
+import type { TokenUsage, TranscriptRecord } from '../types/index.js';
 
 /**
  * Write-per-step persistence (D5/D6): the user message persist is *started*
@@ -29,7 +29,7 @@ export class TranscriptWriter {
     this.userPersist.catch(() => undefined);
   }
 
-  /** Awaits the pending user persist, then appends the step's records + watermark. */
+  /** Awaits the pending user persist, then appends records and the watermark. */
   async appendStep(
     records: TranscriptRecord[],
     watermark: TokenUsage,

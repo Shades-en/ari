@@ -130,6 +130,9 @@ function streamDelta(delta: string): void {
 }
 
 function preview(r: TranscriptRecord): string {
+  if (r.kind === 'compaction') {
+    return `${DIM}⋯ compacted (${String(r.tokensBefore)}→${String(r.tokensAfter)}) ⋯${RESET}`;
+  }
   if (r.role === 'user') {
     return `${CYAN}[user]${RESET} ${r.parts.map((p) => p.text).join('')}`;
   }

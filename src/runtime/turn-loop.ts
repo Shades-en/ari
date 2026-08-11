@@ -1,14 +1,16 @@
 import { AriError, toProviderError, toSessionStoreError } from '../errors.js';
 
-import { absorbSteered } from './checkpoint-gate.js';
+import { absorbSteered, checkpointCompact } from './checkpoint-gate.js';
+import { maybeOverflowCompact, postTurnCompact } from './post-turn-compact.js';
 import { addUsage, zeroUsage } from './token-usage.js';
 
+import type { CompactionGovernor } from './compaction-governor.js';
 import type { ResolvedTurnConfig } from './config-resolver.js';
 import type { EventChannel } from './event-channel.js';
 import type { Inbox } from './inbox.js';
 import type { StepExecutor } from './step-executor.js';
 import type { TranscriptWriter } from './transcript-writer.js';
-import type { TranscriptRecord, TurnResult } from '../types.js';
+import type { TokenUsage, TranscriptRecord, TurnResult } from '../types/index.js';
 
 const DEFAULT_MAX_STEPS = 25;
 
@@ -24,6 +26,9 @@ export async function runTurnLoop(args: {
   abortSignal: AbortSignal;
   steps: StepExecutor;
   inbox: Inbox;
+  compaction: CompactionGovernor;
+  /** Watermark entering the turn (prior step / prior turn). */
+  watermark: TokenUsage | undefined;
 }): Promise<TurnResult> {
   const {
     sessionId,
@@ -35,18 +40,34 @@ export async function runTurnLoop(args: {
     abortSignal,
     steps,
     inbox,
+    compaction,
   } = args;
   const maxSteps = resolved.maxSteps ?? DEFAULT_MAX_STEPS;
   let text = '';
   let reasoning = '';
   let usage = zeroUsage();
+  let watermark = args.watermark;
   const context = args.contextRecords;
   const base = { sessionId, turnId };
+  const compactArgs = () => ({
+    compaction,
+    turnId,
+    channel,
+    writer,
+    context,
+    watermark,
+    resolved,
+    abortSignal,
+  });
 
   try {
+    // D7 exception: compact before the first LLM call only when the prior
+    // turn already left us over threshold. `undefined` = no-op or soft-fail
+    // → keep the existing watermark.
+    watermark = (await maybeOverflowCompact(compactArgs())) ?? watermark;
+
     for (let stepIndex = 0; stepIndex < maxSteps; stepIndex++) {
       if (abortSignal.aborted) {
-        // No appendInterrupted on this path — still wait for the concurrent user write.
         await writer.settle();
         return finishHalted(channel, { ...base, text, reasoning, usage });
       }
@@ -65,42 +86,55 @@ export async function runTurnLoop(args: {
       text = step.text;
       if (step.reasoning !== '') reasoning = step.reasoning;
       usage = addUsage(usage, step.usage);
+      // Prompt size of this call — what the threshold check compares.
+      watermark = step.usage;
 
       if (step.aborted === true) {
         return finishHalted(channel, { ...base, text, reasoning, usage });
       }
       if (!step.hadTools) {
-        // No further checkpoint — late steers become queued (issue #16).
         inbox.sealAbsorb();
-        return finishCompleted(channel, { ...base, text, reasoning, usage });
+        const result = finishCompleted(channel, {
+          ...base,
+          text,
+          reasoning,
+          usage,
+        });
+        // Reply is already emitted; compact now so the next turn starts smaller.
+        await postTurnCompact(compactArgs());
+        return result;
       }
       if (stepIndex === maxSteps - 1) {
         inbox.sealAbsorb();
-        return finishCompleted(channel, {
+        const result = finishCompleted(channel, {
           ...base,
           text,
           reasoning,
           usage,
           stopReason: 'max-steps',
         });
+        await postTurnCompact(compactArgs());
+        return result;
       }
 
-      // Checkpoint: absorb steered messages before the next model call (D2/D4).
       await absorbSteered({ inbox, turnId, channel, writer, context });
+      // Checkpoint: mid-turn compact is ok — the user is already watching tools.
+      watermark =
+        (await checkpointCompact({ ...compactArgs(), compaction })) ??
+        watermark;
     }
 
     inbox.sealAbsorb();
-    return finishCompleted(channel, {
+    const result = finishCompleted(channel, {
       ...base,
       text,
       reasoning,
       usage,
       stopReason: 'max-steps',
     });
+    await postTurnCompact(compactArgs());
+    return result;
   } catch (error) {
-    // Preserve typed AriErrors (ProviderError, SessionStoreError, …);
-    // unknown failures are provider-shaped (D16.2). Store settle failure
-    // wins — fail fast over a retryable-looking ProviderError (D16.3).
     let ariError =
       error instanceof AriError ? error : toProviderError(error);
     try {
@@ -133,7 +167,6 @@ function finishCompleted(
     usage: full.usage,
     ...(full.stopReason !== undefined ? { stopReason: full.stopReason } : {}),
   });
-  // Channel stays open until Idle — DrainQueue may start another turn (D22).
   return full;
 }
 

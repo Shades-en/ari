@@ -6,9 +6,12 @@ import { ModelRegistry } from '../provider/model-registry.js';
 import { ToolRegistry } from '../tools/registry.js';
 
 import { ActiveTurnRegistry } from './active-turn-registry.js';
+import { CompactionGovernor } from './compaction-governor.js';
+import { SummarizeCompaction } from './compaction-strategy.js';
 import { ConfigResolver } from './config-resolver.js';
 import { runUntilIdle } from './drain-queue.js';
 import { EventChannel } from './event-channel.js';
+import { runManualCompact } from './manual-compact.js';
 import { StepExecutor } from './step-executor.js';
 import { toUserRecord } from './transcript-records.js';
 import { TranscriptWriter } from './transcript-writer.js';
@@ -16,11 +19,13 @@ import { TranscriptWriter } from './transcript-writer.js';
 import type { RuntimeConfig } from './runtime-config.js';
 import type { SessionMeta, SessionStore } from '../store/types.js';
 import type {
+  CompactOptions,
+  CompactResult,
   SessionConfig,
   TranscriptRecord,
   TurnHandle,
   UserMessageInput,
-} from '../types.js';
+} from '../types/index.js';
 
 /**
  * Agent-scoped loop entry (D28): store, registries, defaults, active-turn
@@ -29,6 +34,7 @@ import type {
 export class Runtime {
   private readonly resolver: ConfigResolver;
   private readonly steps: StepExecutor;
+  private readonly compaction: CompactionGovernor;
   private readonly turns = new ActiveTurnRegistry();
   private closed = false;
 
@@ -38,11 +44,15 @@ export class Runtime {
   ) {
     const models = new ModelRegistry(config.models, config.defaultModel);
     const tools = new ToolRegistry(config.tools ?? {});
+    const gateway = new ProviderGateway(config.maxRetries);
     // Serializable defaults only — instructions (string or callback) resolve
     // separately so a callback is never folded into session selections.
     const defaults: SessionConfig = {
       model: config.defaultModel,
       ...(config.maxSteps !== undefined ? { maxSteps: config.maxSteps } : {}),
+      ...(config.compaction !== undefined
+        ? { compaction: config.compaction }
+        : {}),
       ...(config.modelParams !== undefined
         ? { modelParams: config.modelParams }
         : {}),
@@ -54,7 +64,8 @@ export class Runtime {
       defaults,
       config.instructions,
     );
-    this.steps = new StepExecutor(new ProviderGateway(config.maxRetries), tools);
+    this.steps = new StepExecutor(gateway, tools);
+    this.compaction = new CompactionGovernor(new SummarizeCompaction(gateway));
   }
 
   /**
@@ -108,6 +119,9 @@ export class Runtime {
       metadata: meta.metadata ?? {},
       abortSignal: abort.signal,
       steps: this.steps,
+      compaction: this.compaction,
+      /** Prior-turn watermark — overflow emergency compact at turn start (D7). */
+      watermark: meta.watermark,
       resolver: this.resolver,
       store: this.store,
     }).finally(() => {
@@ -147,6 +161,23 @@ export class Runtime {
     patch: { config?: SessionConfig; metadata?: Record<string, unknown> },
   ): Promise<void> {
     return this.resolver.update(sessionId, patch);
+  }
+
+  /**
+   * On-demand compaction between turns. Ignores the automatic threshold; works
+   * even when agent `compaction` was omitted (auto stays off). Busy sessions
+   * reject with {@link SessionBusyError}.
+   */
+  compact(sessionId: string, opts?: CompactOptions): Promise<CompactResult> {
+    return runManualCompact({
+      closed: this.closed,
+      sessionId,
+      opts,
+      store: this.store,
+      turns: this.turns,
+      resolver: this.resolver,
+      compaction: this.compaction,
+    });
   }
 
   halt(sessionId: string): { halted: boolean } {

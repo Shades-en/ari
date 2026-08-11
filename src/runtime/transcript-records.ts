@@ -7,7 +7,7 @@ import type {
   ToolResultPart,
   UserMessage,
   UserMessageInput,
-} from '../types.js';
+} from '../types/index.js';
 
 export function toUserRecord(
   message: UserMessageInput,

@@ -1,12 +1,14 @@
 import type { SessionLifecycle } from './lifecycle.js';
 import type { Runtime } from '../runtime/runtime.js';
 import type {
+  CompactOptions,
+  CompactResult,
   SessionConfig,
   TranscriptRecord,
   TurnHandle,
   TurnResult,
   UserMessageInput,
-} from '../types.js';
+} from '../types/index.js';
 
 /**
  * One session bound to an agent (D25/D28). Stateless: no I/O at construction,
@@ -89,5 +91,15 @@ export class Session {
   async transcript(): Promise<TranscriptRecord[]> {
     const { records } = await this.lifecycle.load(this.id);
     return records;
+  }
+
+  /**
+   * On-demand compaction (UI compact button / `/compact`). Ignores the
+   * automatic threshold; appends a marker when there is history older than the
+   * verbatim tail. Rejects {@link SessionBusyError} while a turn is running.
+   * Works even when agent `compaction` was omitted (auto stays off).
+   */
+  compact(opts?: CompactOptions): Promise<CompactResult> {
+    return this.runtime.compact(this.id, opts);
   }
 }

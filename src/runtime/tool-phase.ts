@@ -8,7 +8,7 @@ import type { TranscriptWriter } from './transcript-writer.js';
 import type { StepToolCall } from '../provider/gateway.js';
 import type { ToolContext } from '../tools/define-tool.js';
 import type { ToolRegistry } from '../tools/registry.js';
-import type { TokenUsage, TranscriptRecord } from '../types.js';
+import type { TokenUsage, TranscriptRecord } from '../types/index.js';
 
 /**
  * Execute tool waves for one step. Returns true when halt aborted a wave

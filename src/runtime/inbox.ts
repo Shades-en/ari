@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { SessionConfig, UserMessageInput } from '../types.js';
+import type { SessionConfig, UserMessageInput } from '../types/index.js';
 
 /** One mid-turn message held in the Inbox (steer or queue). */
 export interface InboxMessage {

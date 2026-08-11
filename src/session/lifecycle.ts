@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { SessionNotFoundError } from '../errors.js';
 
 import type { SessionMeta, SessionStore } from '../store/types.js';
-import type { CreateSessionOptions, TranscriptRecord } from '../types.js';
+import type { CreateSessionOptions, TranscriptRecord } from '../types/index.js';
 
 export interface LoadedSession {
   meta: SessionMeta;

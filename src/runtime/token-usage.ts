@@ -1,4 +1,4 @@
-import type { TokenUsage } from '../types.js';
+import type { TokenUsage } from '../types/index.js';
 
 export function zeroUsage(): TokenUsage {
   return { inputTokens: 0, outputTokens: 0, totalTokens: 0 };

@@ -1,5 +1,5 @@
 import type { ToolCallRequest } from './tool-invoker.js';
-import type { ToolEffect } from '../types.js';
+import type { ToolEffect } from '../types/index.js';
 
 /** One tool call annotated with its scheduling effect (D9). */
 export interface ScheduledCall extends ToolCallRequest {

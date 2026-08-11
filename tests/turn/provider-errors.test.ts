@@ -105,7 +105,9 @@ describe('provider failure policy (D16.2)', () => {
     await expect(failed.result).rejects.toBeInstanceOf(ProviderError);
 
     const afterFail = await session.transcript();
-    expect(afterFail.map((r) => r.role)).toEqual(['user', 'assistant', 'tool']);
+    expect(
+      afterFail.map((r) => (r.kind === 'message' ? r.role : r.kind)),
+    ).toEqual(['user', 'assistant', 'tool']);
 
     // Idle: a second run must not throw SessionBusyError.
     const followUp = await session.run('retry please');
@@ -131,7 +133,9 @@ describe('provider failure policy (D16.2)', () => {
     await handle.result.catch(() => undefined);
 
     const records = await session.transcript();
-    expect(records.map((record) => record.role)).toEqual(['user']);
+    expect(
+      records.map((record) => (record.kind === 'message' ? record.role : record.kind)),
+    ).toEqual(['user']);
   });
 });
 
@@ -171,7 +175,9 @@ describe('store write failure (D16.3)', () => {
     expect((err as SessionStoreError).cause).toBeInstanceOf(Error);
 
     const records = await session.transcript();
-    expect(records.map((r) => r.role)).toEqual(['user']);
+    expect(
+      records.map((r) => (r.kind === 'message' ? r.role : r.kind)),
+    ).toEqual(['user']);
   });
 
   it('prefers SessionStoreError when user persist and provider both fail', async () => {
