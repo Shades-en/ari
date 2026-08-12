@@ -6,12 +6,12 @@ import { ModelRegistry } from '../provider/model-registry.js';
 import { ToolRegistry } from '../tools/registry.js';
 
 import { ActiveTurnRegistry } from './active-turn-registry.js';
-import { CompactionGovernor } from './compaction-governor.js';
-import { SummarizeCompaction } from './compaction-strategy.js';
+import { CompactionGovernor } from './compaction/governor.js';
+import { runManualCompact } from './compaction/manual.js';
+import { SummarizeCompaction } from './compaction/strategy.js';
 import { ConfigResolver } from './config-resolver.js';
 import { runUntilIdle } from './drain-queue.js';
 import { EventChannel } from './event-channel.js';
-import { runManualCompact } from './manual-compact.js';
 import { StepExecutor } from './step-executor.js';
 import { toUserRecord } from './transcript-records.js';
 import { TranscriptWriter } from './transcript-writer.js';

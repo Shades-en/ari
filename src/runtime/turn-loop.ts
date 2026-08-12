@@ -1,10 +1,10 @@
 import { AriError, toProviderError, toSessionStoreError } from '../errors.js';
 
 import { absorbSteered, checkpointCompact } from './checkpoint-gate.js';
-import { maybeOverflowCompact, postTurnCompact } from './post-turn-compact.js';
+import { maybeOverflowCompact, postTurnCompact } from './compaction/post-turn.js';
 import { addUsage, zeroUsage } from './token-usage.js';
 
-import type { CompactionGovernor } from './compaction-governor.js';
+import type { CompactionGovernor } from './compaction/governor.js';
 import type { ResolvedTurnConfig } from './config-resolver.js';
 import type { EventChannel } from './event-channel.js';
 import type { Inbox } from './inbox.js';

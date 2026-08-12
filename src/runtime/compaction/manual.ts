@@ -4,15 +4,14 @@ import {
   AgentClosedError,
   SessionBusyError,
   SessionNotFoundError,
-} from '../errors.js';
+} from '../../errors.js';
+import { TranscriptWriter } from '../transcript-writer.js';
 
-import { TranscriptWriter } from './transcript-writer.js';
-
-import type { ActiveTurnRegistry } from './active-turn-registry.js';
-import type { CompactionGovernor } from './compaction-governor.js';
-import type { ConfigResolver } from './config-resolver.js';
-import type { SessionStore } from '../store/types.js';
-import type { CompactOptions, CompactResult } from '../types/index.js';
+import type { ActiveTurnRegistry } from '../active-turn-registry.js';
+import type { CompactionGovernor } from './governor.js';
+import type { SessionStore } from '../../store/types.js';
+import type { CompactOptions, CompactResult } from '../../types/index.js';
+import type { ConfigResolver } from '../config-resolver.js';
 
 /** On-demand compaction between turns (UI compact / `/compact`). */
 export async function runManualCompact(args: {

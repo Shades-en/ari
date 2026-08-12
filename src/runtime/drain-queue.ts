@@ -9,7 +9,7 @@ import {
 import { toUserRecord } from './transcript-records.js';
 import { runTurnLoop } from './turn-loop.js';
 
-import type { CompactionGovernor } from './compaction-governor.js';
+import type { CompactionGovernor } from './compaction/governor.js';
 import type { ConfigResolver, ResolvedTurnConfig } from './config-resolver.js';
 import type { EventChannel } from './event-channel.js';
 import type { Inbox } from './inbox.js';

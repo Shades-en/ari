@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { coverageCutIndex } from '../../src/runtime/coverage.js';
+import { coverageCutIndex } from '../../../src/runtime/compaction/coverage.js';
 
-import type { TranscriptMessage } from '../../src/index.js';
+import type { TranscriptMessage } from '../../../src/index.js';
 
 function msg(
   id: string,

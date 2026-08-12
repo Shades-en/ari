@@ -1,6 +1,6 @@
 import { toUserRecord } from './transcript-records.js';
 
-import type { CompactionGovernor } from './compaction-governor.js';
+import type { CompactionGovernor } from './compaction/governor.js';
 import type { ResolvedTurnConfig } from './config-resolver.js';
 import type { EventChannel } from './event-channel.js';
 import type { Inbox } from './inbox.js';

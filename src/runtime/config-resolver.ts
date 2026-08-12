@@ -2,7 +2,7 @@ import { ConfigError, SessionNotFoundError } from '../errors.js';
 
 import { mergeSessionConfig } from './config-merge.js';
 
-import type { CompactionPolicy } from './compaction-governor.js';
+import type { CompactionPolicy } from './compaction/governor.js';
 import type { ModelRegistry } from '../provider/model-registry.js';
 import type { SessionMeta, SessionStore } from '../store/types.js';
 import type { ToolRegistry } from '../tools/registry.js';

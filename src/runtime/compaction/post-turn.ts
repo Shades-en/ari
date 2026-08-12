@@ -1,8 +1,8 @@
-import type { CompactionGovernor } from './compaction-governor.js';
-import type { ResolvedTurnConfig } from './config-resolver.js';
-import type { EventChannel } from './event-channel.js';
-import type { TranscriptWriter } from './transcript-writer.js';
-import type { TokenUsage, TranscriptRecord } from '../types/index.js';
+import type { CompactionGovernor } from './governor.js';
+import type { TokenUsage, TranscriptRecord } from '../../types/index.js';
+import type { ResolvedTurnConfig } from '../config-resolver.js';
+import type { EventChannel } from '../event-channel.js';
+import type { TranscriptWriter } from '../transcript-writer.js';
 
 /** Overflow at turn start — only when already over threshold (D7/D6).
  * Returns the lowered watermark after a marker, else `undefined` (keep current).

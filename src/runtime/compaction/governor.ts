@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
 
-import { CompactionError, describeError } from '../errors.js';
+import { CompactionError, describeError } from '../../errors.js';
 
 import { coveredSlice, coverageCutIndex } from './coverage.js';
 
-import type { SummarizeCompaction } from './compaction-strategy.js';
-import type { EventChannel } from './event-channel.js';
-import type { TranscriptWriter } from './transcript-writer.js';
+import type { SummarizeCompaction } from './strategy.js';
 import type {
   CompactionMarker,
   TokenUsage,
   TranscriptMessage,
   TranscriptRecord,
-} from '../types/index.js';
+} from '../../types/index.js';
+import type { EventChannel } from '../event-channel.js';
+import type { TranscriptWriter } from '../transcript-writer.js';
 import type { LanguageModel } from 'ai';
 
 export interface CompactionPolicy {

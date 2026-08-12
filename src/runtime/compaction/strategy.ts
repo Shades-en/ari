@@ -1,5 +1,5 @@
-import type { ProviderGateway } from '../provider/gateway.js';
-import type { TranscriptMessage } from '../types/index.js';
+import type { ProviderGateway } from '../../provider/gateway.js';
+import type { TranscriptMessage } from '../../types/index.js';
 import type { LanguageModel } from 'ai';
 
 const SUMMARIZE_INSTRUCTIONS =

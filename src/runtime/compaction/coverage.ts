@@ -1,4 +1,4 @@
-import type { TranscriptMessage, TranscriptRecord } from '../types/index.js';
+import type { TranscriptMessage, TranscriptRecord } from '../../types/index.js';
 
 /**
  * Choose the coverage cut for compaction (D8): summarize everything older than
