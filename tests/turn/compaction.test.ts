@@ -293,6 +293,58 @@ describe('compaction — markers and derived context (D7/D8, ADR-0003)', () => {
     );
   });
 
+  it('does not overflow-compact again after a marker landed but the watermark patch failed', async () => {
+    const inner = memorySessionStore();
+    let failNextWatermarkPatch = false;
+    const store: SessionStore = {
+      createMeta: (meta) => inner.createMeta(meta),
+      getMeta: (id) => inner.getMeta(id),
+      read: (id) => inner.read(id),
+      copyPrefix: (from, to, through) => inner.copyPrefix(from, to, through),
+      touch: (id) => inner.touch(id),
+      async append(id, records) {
+        await inner.append(id, records);
+        if (records.some((r) => r.kind === 'compaction')) {
+          failNextWatermarkPatch = true;
+        }
+      },
+      async patchMeta(id, patch) {
+        if (failNextWatermarkPatch) {
+          failNextWatermarkPatch = false;
+          throw new Error('meta write failed');
+        }
+        await inner.patchMeta(id, patch);
+      },
+    };
+
+    const model = scriptedModel(
+      { text: ['answer'], usage: { input: 80, output: 10 } },
+      { text: ['SUMMARY'], usage: { input: 10, output: 5 } },
+      { text: ['next'], usage: { input: 20, output: 4 } },
+      { text: ['should-not-summarize'], usage: { input: 5, output: 3 } },
+    );
+    const agent = createAgent({
+      models: { main: model },
+      defaultModel: 'main',
+      store,
+      compaction: { threshold: 50, verbatimTail: 1 },
+      maxRetries: 0,
+    });
+    const session = await agent.createSession();
+    const handle = await session.run('go');
+    await expect(handle.result).rejects.toBeInstanceOf(SessionStoreError);
+
+    expect(
+      (await session.transcript()).filter((r) => r.kind === 'compaction'),
+    ).toHaveLength(1);
+
+    await session.complete('follow-up');
+    expect(
+      (await session.transcript()).filter((r) => r.kind === 'compaction'),
+    ).toHaveLength(1);
+    expect(model.doStreamCalls).toHaveLength(3);
+  });
+
   it('soft-fails summarization: warning event, turn continues, retries next checkpoint', async () => {
     const model = scriptedModel(
       {

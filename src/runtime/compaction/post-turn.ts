@@ -22,6 +22,12 @@ export async function maybeOverflowCompact(args: {
   if (!args.compaction.overThreshold(args.watermark, policy.threshold)) {
     return undefined;
   }
+  // Compact already persisted; watermark patch did not. The new user message
+  // would advance the cut and stamp a second marker. First streamStep reports
+  // the derived-context size (D17).
+  if (args.context.at(-2)?.kind === 'compaction') {
+    return undefined;
+  }
   return args.compaction.maybeCompact({
     turnId: args.turnId,
     channel: args.channel,
