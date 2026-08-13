@@ -5,10 +5,11 @@ import {
   createAgent,
   defineTool,
   memorySessionStore,
+  SessionStoreError,
 } from '../../src/index.js';
 import { scriptedModel } from '../helpers/mock-model.js';
 
-import type { AriEvent } from '../../src/index.js';
+import type { AriEvent, SessionStore } from '../../src/index.js';
 
 async function collect(events: AsyncIterable<AriEvent>): Promise<AriEvent[]> {
   const out: AriEvent[] = [];
@@ -205,6 +206,53 @@ describe('compaction — markers and derived context (D7/D8, ADR-0003)', () => {
       (m) => (m as { role: string }).role === 'user',
     );
     expect(userMsgs.some((m) => textOf(m) === 'cheap-summary')).toBe(true);
+  });
+
+  it('fails the turn with SessionStoreError when marker persist cannot patch the watermark', async () => {
+    const inner = memorySessionStore();
+    let failWatermarkPatch = false;
+    const store: SessionStore = {
+      createMeta: (meta) => inner.createMeta(meta),
+      getMeta: (id) => inner.getMeta(id),
+      read: (id) => inner.read(id),
+      copyPrefix: (from, to, through) => inner.copyPrefix(from, to, through),
+      touch: (id) => inner.touch(id),
+      async append(id, records) {
+        await inner.append(id, records);
+        if (records.some((r) => r.kind === 'compaction')) {
+          failWatermarkPatch = true;
+        }
+      },
+      async patchMeta(id, patch) {
+        if (failWatermarkPatch) {
+          throw new Error('meta write failed');
+        }
+        await inner.patchMeta(id, patch);
+      },
+    };
+
+    const model = scriptedModel({
+      text: ['answer'],
+      usage: { input: 80, output: 10 },
+    });
+    const agent = createAgent({
+      models: { main: model },
+      defaultModel: 'main',
+      store,
+      compaction: { threshold: 50, verbatimTail: 1 },
+      maxRetries: 0,
+    });
+    const session = await agent.createSession();
+    const handle = await session.run('go');
+
+    await expect(handle.result).rejects.toBeInstanceOf(SessionStoreError);
+    const events = await collect(handle.events);
+    expect(
+      events.some((e) => e.type === 'error' && e.code === 'compaction-failure'),
+    ).toBe(false);
+    expect(events.some((e) => e.type === 'error' && e.code === 'session-store')).toBe(
+      true,
+    );
   });
 
   it('soft-fails summarization: warning event, turn continues, retries next checkpoint', async () => {

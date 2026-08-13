@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { CompactionError, describeError } from '../../errors.js';
+import { CompactionError, describeError, SessionStoreError } from '../../errors.js';
 
 import { coveredSlice, coverageCutIndex } from './coverage.js';
 
@@ -96,6 +96,11 @@ export class CompactionGovernor {
     const coversThrough = messages[cut];
     if (coversThrough === undefined) return {};
 
+    const prior = lastMarker(args.context);
+    // Same coverage as the latest marker — nothing new to fold (stale watermark
+    // after a partial persist, or a second compact with no new messages).
+    if (prior?.coversThrough === coversThrough.id) return {};
+
     const tokensBefore = args.watermark?.inputTokens ?? 0;
     args.channel?.emit({
       type: 'compaction-started',
@@ -105,7 +110,6 @@ export class CompactionGovernor {
 
     try {
       const covered = coveredSlice(args.context, coversThrough.id);
-      const prior = lastMarker(args.context);
       const from = sliceAfterPriorMarker(covered, prior?.coversThrough);
       const summary = await this.strategy.summarize(
         args.policy.model,
@@ -124,13 +128,13 @@ export class CompactionGovernor {
         tokensBefore,
         tokensAfter,
       };
-      args.context.push(marker);
       const watermark: TokenUsage = {
         inputTokens: tokensAfter,
         outputTokens: 0,
         totalTokens: tokensAfter,
       };
       await args.writer.appendStep([marker], watermark);
+      args.context.push(marker);
       args.channel?.emit({
         type: 'compaction-finished',
         turnId: args.turnId,
@@ -139,6 +143,7 @@ export class CompactionGovernor {
       });
       return { marker, watermark };
     } catch (error) {
+      if (error instanceof SessionStoreError) throw error;
       const message = describeError(error);
       const compactionError = new CompactionError(message, { cause: error });
       if (!args.softFail) throw compactionError;

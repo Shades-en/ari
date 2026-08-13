@@ -68,6 +68,33 @@ describe('session.compact() — on-demand compaction', () => {
     expect(model.doStreamCalls).toHaveLength(1);
   });
 
+  it('returns compacted: false when a marker already covers the same cut', async () => {
+    const model = scriptedModel(
+      { text: ['a1'], usage: { input: 10, output: 4 } },
+      { text: ['a2'], usage: { input: 10, output: 4 } },
+      { text: ['first-summary'], usage: { input: 5, output: 3 } },
+      { text: ['should-not-summarize-again'], usage: { input: 5, output: 3 } },
+    );
+    const agent = createAgent({
+      models: { main: model },
+      defaultModel: 'main',
+      store: memorySessionStore(),
+    });
+    const session = await agent.createSession();
+    await session.complete('one');
+    await session.complete('two');
+
+    const first = await session.compact({ verbatimTail: 1 });
+    expect(first.compacted).toBe(true);
+
+    const second = await session.compact({ verbatimTail: 1 });
+    expect(second).toEqual({ compacted: false });
+    expect(
+      (await session.transcript()).filter((r) => r.kind === 'compaction'),
+    ).toHaveLength(1);
+    expect(model.doStreamCalls).toHaveLength(3);
+  });
+
   it('rejects SessionBusyError while a turn is running', async () => {
     const model = scriptedModel({
       text: ['slow'],
