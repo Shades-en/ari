@@ -176,6 +176,44 @@ describe('compaction — markers and derived context (D7/D8, ADR-0003)', () => {
     expect(textOf(prompt[1])).toBe('POST summary');
   });
 
+  it('does not overflow-compact the next turn when the tokensAfter estimate stays ≥ threshold', async () => {
+    // chars/4 of this summary stays over threshold; that estimate is for the
+    // marker (UI), not the session watermark — otherwise turn 3 would compact
+    // again before the first provider report.
+    const longSummary = 'SUMMARY '.repeat(80);
+    const model = scriptedModel(
+      { text: ['seed'], usage: { input: 10, output: 4 } },
+      { text: ['answer'], usage: { input: 80, output: 10 } },
+      { text: [longSummary], usage: { input: 10, output: 5 } },
+      { text: ['turn3'], usage: { input: 30, output: 4 } },
+    );
+
+    const agent = createAgent({
+      models: { main: model },
+      defaultModel: 'main',
+      store: memorySessionStore(),
+      compaction: { threshold: 50, verbatimTail: 1 },
+      instructions: 'sys',
+    });
+    const session = await agent.createSession();
+    await session.complete('seed-1');
+    await session.complete('seed-2');
+
+    const marker = (await session.transcript()).find(
+      (r) => r.kind === 'compaction',
+    );
+    expect(marker).toMatchObject({ kind: 'compaction' });
+    if (marker?.kind !== 'compaction') throw new Error('expected marker');
+    expect(marker.tokensAfter).toBeGreaterThanOrEqual(50);
+
+    const callsAfterCompact = model.doStreamCalls.length;
+    await session.complete('follow-up');
+    expect(model.doStreamCalls).toHaveLength(callsAfterCompact + 1);
+    expect(textOf(promptOf(model, model.doStreamCalls.length - 1)[1])).toBe(
+      longSummary.trim(),
+    );
+  });
+
   it('uses the configured compaction model for summarization', async () => {
     const main = scriptedModel(
       {

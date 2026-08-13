@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { CompactionError, describeError, SessionStoreError } from '../../errors.js';
+import { pendingUsage } from '../token-usage.js';
 
 import { coveredSlice, coverageCutIndex } from './coverage.js';
 
@@ -128,11 +129,8 @@ export class CompactionGovernor {
         tokensBefore,
         tokensAfter,
       };
-      const watermark: TokenUsage = {
-        inputTokens: tokensAfter,
-        outputTokens: 0,
-        totalTokens: tokensAfter,
-      };
+      // Marker.tokensAfter is the UI estimate; watermark waits for streamStep.
+      const watermark = pendingUsage();
       await args.writer.appendStep([marker], watermark);
       args.context.push(marker);
       args.channel?.emit({
