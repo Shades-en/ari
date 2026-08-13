@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 
 import {
   AgentClosedError,
-  SessionBusyError,
   SessionNotFoundError,
 } from '../../errors.js';
 import { TranscriptWriter } from '../transcript-writer.js';
@@ -24,24 +23,26 @@ export async function runManualCompact(args: {
   compaction: CompactionGovernor;
 }): Promise<CompactResult> {
   if (args.closed) throw new AgentClosedError();
-  if (args.turns.isBusy(args.sessionId)) {
-    throw new SessionBusyError(args.sessionId);
-  }
-  const meta = await args.store.getMeta(args.sessionId);
-  if (meta === null) throw new SessionNotFoundError(args.sessionId);
+  args.turns.hold(args.sessionId);
+  try {
+    const meta = await args.store.getMeta(args.sessionId);
+    if (meta === null) throw new SessionNotFoundError(args.sessionId);
 
-  const records = await args.store.read(args.sessionId);
-  const policy = args.resolver.resolveManualCompaction(meta, args.opts);
-  const writer = new TranscriptWriter(args.store, args.sessionId);
-  const outcome = await args.compaction.forceCompact({
-    turnId: randomUUID(),
-    writer,
-    context: [...records],
-    watermark: meta.watermark,
-    policy,
-    abortSignal: new AbortController().signal,
-    softFail: false,
-  });
-  if (outcome.marker === undefined) return { compacted: false };
-  return { compacted: true, marker: outcome.marker };
+    const records = await args.store.read(args.sessionId);
+    const policy = args.resolver.resolveManualCompaction(meta, args.opts);
+    const writer = new TranscriptWriter(args.store, args.sessionId);
+    const outcome = await args.compaction.forceCompact({
+      turnId: randomUUID(),
+      writer,
+      context: [...records],
+      watermark: meta.watermark,
+      policy,
+      abortSignal: new AbortController().signal,
+      softFail: false,
+    });
+    if (outcome.marker === undefined) return { compacted: false };
+    return { compacted: true, marker: outcome.marker };
+  } finally {
+    args.turns.releaseHold(args.sessionId);
+  }
 }

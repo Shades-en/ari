@@ -114,6 +114,38 @@ describe('session.compact() — on-demand compaction', () => {
     await handle.result;
   });
 
+  it('rejects SessionBusyError when a second compact runs concurrently', async () => {
+    const model = scriptedModel(
+      { text: ['a1'], usage: { input: 10, output: 4 } },
+      { text: ['a2'], usage: { input: 10, output: 4 } },
+      {
+        text: ['slow-summary'],
+        usage: { input: 5, output: 3 },
+        initialDelayInMs: 80,
+      },
+    );
+    const agent = createAgent({
+      models: { main: model },
+      defaultModel: 'main',
+      store: memorySessionStore(),
+    });
+    const session = await agent.createSession();
+    await session.complete('one');
+    await session.complete('two');
+
+    const first = session.compact({ verbatimTail: 1 });
+    await expect(session.compact({ verbatimTail: 1 })).rejects.toBeInstanceOf(
+      SessionBusyError,
+    );
+    await expect(session.run('three')).rejects.toBeInstanceOf(SessionBusyError);
+
+    const result = await first;
+    expect(result.compacted).toBe(true);
+    expect(
+      (await session.transcript()).filter((r) => r.kind === 'compaction'),
+    ).toHaveLength(1);
+  });
+
   it('rejects SessionNotFoundError for an unknown session', async () => {
     const agent = createAgent({
       models: { main: scriptedModel({ text: ['x'] }) },

@@ -17,6 +17,8 @@ interface ActiveTurn {
  */
 export class ActiveTurnRegistry {
   private readonly active = new Map<string, ActiveTurn>();
+  /** Manual compact occupancy — not a turn; steer/halt stay NoActiveTurn. */
+  private readonly holds = new Set<string>();
 
   /**
    * Register a new turn; throws {@link SessionBusyError} if one is running.
@@ -26,7 +28,7 @@ export class ActiveTurnRegistry {
     sessionId: string,
     done: Promise<void>,
   ): { abort: AbortController; inbox: Inbox } {
-    if (this.active.has(sessionId)) {
+    if (this.isBusy(sessionId)) {
       throw new SessionBusyError(sessionId);
     }
     const abort = new AbortController();
@@ -39,9 +41,24 @@ export class ActiveTurnRegistry {
     this.active.delete(sessionId);
   }
 
-  /** True while a turn is registered for this session. */
+  /**
+   * Occupy the session without a turn (on-demand compact). Throws
+   * {@link SessionBusyError} if a turn or another hold is already active.
+   */
+  hold(sessionId: string): void {
+    if (this.isBusy(sessionId)) {
+      throw new SessionBusyError(sessionId);
+    }
+    this.holds.add(sessionId);
+  }
+
+  releaseHold(sessionId: string): void {
+    this.holds.delete(sessionId);
+  }
+
+  /** True while a turn is registered or a compact hold is active. */
   isBusy(sessionId: string): boolean {
-    return this.active.has(sessionId);
+    return this.active.has(sessionId) || this.holds.has(sessionId);
   }
 
   steer(
