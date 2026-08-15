@@ -1,4 +1,4 @@
-import type { ToolEffect } from '../types.js';
+import type { ToolEffect } from '../types/index.js';
 import type { FlexibleSchema } from 'ai';
 
 /**

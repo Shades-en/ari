@@ -40,7 +40,9 @@ describe('agent.run sugar', () => {
     expect(second.session.id).toBe(first.session.id);
     await second.handle.result;
 
-    const roles = (await second.session.transcript()).map((r) => r.role);
+    const roles = (await second.session.transcript()).map((r) =>
+      r.kind === 'message' ? r.role : r.kind,
+    );
     expect(roles).toEqual(['user', 'assistant', 'user', 'assistant']);
   });
 

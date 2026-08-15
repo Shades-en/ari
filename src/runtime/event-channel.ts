@@ -1,6 +1,6 @@
 import { AriError } from '../errors.js';
 
-import type { AriEvent } from '../types.js';
+import type { AriEvent } from '../types/index.js';
 
 /**
  * Buffered, non-lossy event channel behind the turn handle (D10).

@@ -101,7 +101,8 @@ describe('halt (D3) and the one-turn invariant', () => {
     expect(result.text).not.toBe('Hello world!!!');
 
     const assistant = (await session.transcript()).find(
-      (r): r is AssistantMessage => r.role === 'assistant',
+      (r): r is AssistantMessage =>
+        r.kind === 'message' && r.role === 'assistant',
     );
     expect(assistant).toMatchObject({
       interrupted: true,
@@ -207,7 +208,8 @@ describe('halt (D3) and the one-turn invariant', () => {
     expect(events.some((e) => e.type === 'tool-wave-started')).toBe(true);
 
     const assistant = (await session.transcript()).find(
-      (r): r is AssistantMessage => r.role === 'assistant',
+      (r): r is AssistantMessage =>
+        r.kind === 'message' && r.role === 'assistant',
     );
     expect(assistant?.interrupted).toBe(true);
     expect(assistant?.parts.some((p) => p.type === 'tool-call')).toBe(true);
@@ -258,7 +260,8 @@ describe('halt (D3) and the one-turn invariant', () => {
     }
 
     await expect(handle.result).resolves.toMatchObject({ outcome: 'halted' });
-    expect((await session.transcript())[0]?.role).toBe('user');
+    const first = (await session.transcript())[0];
+    expect(first?.kind === 'message' ? first.role : first?.kind).toBe('user');
   });
 
   it('agent.close() rejects new turns and halts running ones', async () => {

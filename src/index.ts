@@ -17,6 +17,7 @@ export type {
 export {
   AgentClosedError,
   AriError,
+  CompactionError,
   ConfigError,
   NoActiveTurnError,
   ProviderError,
@@ -32,6 +33,10 @@ export type {
   AriEvent,
   AssistantMessage,
   AssistantMessagePart,
+  CompactOptions,
+  CompactResult,
+  CompactionConfig,
+  CompactionMarker,
   CreateSessionOptions,
   Instructions,
   InstructionsContext,
@@ -49,7 +54,7 @@ export type {
   TurnResult,
   UserMessage,
   UserMessageInput,
-} from './types.js';
+} from './types/index.js';
 export type {
   SessionMeta,
   SessionMetaPatch,

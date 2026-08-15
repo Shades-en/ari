@@ -69,7 +69,7 @@ What the LLM sees on a given call — derived from the transcript, never stored:
 _Avoid_: window, prompt (that's the input concept, not the projection)
 
 **Compaction**:
-Appending a compaction marker when the context passes the threshold (default 80%): messages older than the verbatim tail are covered by the marker's summary; the transcript is untouched and the system prompt never changes. Runs at checkpoints or post-turn, never before a turn's first LLM call (except overflow emergencies).
+Appending a compaction marker when the context passes the threshold (default 80%): messages older than the verbatim tail are covered by the marker's summary; a later compact rolls that summary together with newly covered messages. The transcript is untouched and the system prompt never changes. Runs at checkpoints or post-turn, never before a turn's first LLM call (except overflow emergencies).
 _Avoid_: summarization (that's the LLM sub-task compaction uses), truncation
 
 **Compaction marker**:

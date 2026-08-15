@@ -109,7 +109,8 @@ console.log(`${YELLOW}1. Mid-stream halt${RESET}`);
   );
 
   const assistant = (await session.transcript()).find(
-    (r): r is AssistantMessage => r.role === 'assistant',
+    (r): r is AssistantMessage =>
+      r.kind === 'message' && r.role === 'assistant',
   );
   console.log(
     `${DIM}transcript assistant interrupted=${String(assistant?.interrupted === true)}${RESET}\n`,

@@ -7,13 +7,14 @@ import { memorySessionStore } from './store/memory.js';
 import type { SessionStore } from './store/types.js';
 import type { Tool } from './tools/define-tool.js';
 import type {
+  CompactionConfig,
   CreateSessionOptions,
   Instructions,
   ModelParams,
   TurnHandle,
   TurnResult,
   UserMessageInput,
-} from './types.js';
+} from './types/index.js';
 import type { LanguageModel } from 'ai';
 
 /**
@@ -31,6 +32,8 @@ export interface AgentConfig {
   tools?: Record<string, Tool>;
   /** Per-turn step cap; default 25 (D16.5 runaway guard). */
   maxSteps?: number;
+  /** Compaction policy defaults (D7/D8); session/turn may override. */
+  compaction?: CompactionConfig;
   modelParams?: ModelParams;
   /**
    * Bounded provider retries (AI SDK `maxRetries`). Omit for the SDK default
@@ -152,6 +155,9 @@ export function createAgent(config: AgentConfig): Agent {
       ? { instructions: config.instructions }
       : {}),
     ...(config.maxSteps !== undefined ? { maxSteps: config.maxSteps } : {}),
+    ...(config.compaction !== undefined
+      ? { compaction: config.compaction }
+      : {}),
     ...(config.modelParams !== undefined
       ? { modelParams: config.modelParams }
       : {}),

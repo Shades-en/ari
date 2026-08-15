@@ -1,15 +1,25 @@
 import { ConfigError, SessionNotFoundError } from '../errors.js';
 
+import { mergeSessionConfig } from './config-merge.js';
+
+import type { CompactionPolicy } from './compaction/governor.js';
 import type { ModelRegistry } from '../provider/model-registry.js';
 import type { SessionMeta, SessionStore } from '../store/types.js';
 import type { ToolRegistry } from '../tools/registry.js';
 import type {
+  CompactionConfig,
   Instructions,
   InstructionsContext,
   ModelParams,
   SessionConfig,
-} from '../types.js';
+} from '../types/index.js';
 import type { LanguageModel, ToolSet } from 'ai';
+
+export { mergeSessionConfig } from './config-merge.js';
+
+/** 80% of a common 128k window — consumers should tune to their model (D7). */
+const DEFAULT_COMPACTION_THRESHOLD = 102_400;
+const DEFAULT_VERBATIM_TAIL = 10;
 
 /** Turn-ready config: selections resolved against agent registries (D14). */
 export interface ResolvedTurnConfig {
@@ -19,6 +29,8 @@ export interface ResolvedTurnConfig {
   tools: ToolSet;
   maxSteps?: number;
   modelParams?: ModelParams;
+  /** Present when agent/session selected a compaction policy. */
+  compaction?: CompactionPolicy;
   /** Session selections after turn patch — written to meta when persisting. */
   selections: SessionConfig;
 }
@@ -57,6 +69,7 @@ export class ConfigResolver {
     const model = this.models.resolve(modelName);
     const tools = this.tools.toProviderTools(effective.tools);
     const instructions = this.resolveInstructions(meta, selections);
+    const compaction = this.resolveCompaction(effective.compaction, modelName);
 
     return {
       model,
@@ -70,6 +83,54 @@ export class ConfigResolver {
       ...(effective.modelParams !== undefined
         ? { modelParams: effective.modelParams }
         : {}),
+      ...(compaction !== undefined ? { compaction } : {}),
+    };
+  }
+
+  /**
+   * Resolve compaction when any layer selected a policy. Threshold is absolute
+   * input-tokens; summarizer model falls back to the session model (D7/D8).
+   */
+  private resolveCompaction(
+    config: CompactionConfig | undefined,
+    sessionModelName: string,
+  ): CompactionPolicy | undefined {
+    if (config === undefined) return undefined;
+    return this.policyFrom(config, sessionModelName);
+  }
+
+  /**
+   * Policy for on-demand `session.compact()` — always available. Uses session
+   * / agent compaction knobs when set; otherwise session model + defaults.
+   */
+  resolveManualCompaction(
+    meta: SessionMeta,
+    opts?: { verbatimTail?: number },
+  ): CompactionPolicy {
+    const selections = meta.config ?? {};
+    const effective = mergeSessionConfig(this.defaults, selections);
+    const modelName = effective.model;
+    if (modelName === undefined) {
+      throw new ConfigError(
+        'no model selected (set defaultModel or config.model)',
+      );
+    }
+    const policy = this.policyFrom(effective.compaction ?? {}, modelName);
+    if (opts?.verbatimTail !== undefined) {
+      return { ...policy, verbatimTail: opts.verbatimTail };
+    }
+    return policy;
+  }
+
+  private policyFrom(
+    config: CompactionConfig,
+    sessionModelName: string,
+  ): CompactionPolicy {
+    const name = config.model ?? sessionModelName;
+    return {
+      threshold: config.threshold ?? DEFAULT_COMPACTION_THRESHOLD,
+      verbatimTail: config.verbatimTail ?? DEFAULT_VERBATIM_TAIL,
+      model: this.models.resolve(name),
     };
   }
 
@@ -92,7 +153,6 @@ export class ConfigResolver {
     } = {};
     if (patch.config !== undefined) {
       const selections = mergeSessionConfig(meta.config, patch.config);
-      // Validate against registries before writing.
       this.resolve({ ...meta, config: selections }, undefined);
       next.config = selections;
     }
@@ -123,53 +183,4 @@ export class ConfigResolver {
     };
     return this.agentInstructions(ctx);
   }
-}
-
-/** Shallow session-config merge; `modelParams` / `providerOptions` layer deeper. */
-export function mergeSessionConfig(
-  base?: SessionConfig,
-  overlay?: SessionConfig,
-): SessionConfig {
-  if (base === undefined && overlay === undefined) return {};
-  const modelParams = mergeModelParams(base?.modelParams, overlay?.modelParams);
-  return {
-    ...base,
-    ...overlay,
-    ...modelParams,
-  };
-}
-
-function mergeModelParams(
-  ...layers: (ModelParams | undefined)[]
-): { modelParams?: ModelParams } {
-  let merged: ModelParams | undefined;
-  for (const layer of layers) {
-    if (layer === undefined) continue;
-    const providerOptions = mergeProviderOptions(
-      merged?.providerOptions,
-      layer.providerOptions,
-    );
-    const next: ModelParams = { ...merged, ...layer };
-    if (providerOptions !== undefined) next.providerOptions = providerOptions;
-    else delete next.providerOptions;
-    merged = next;
-  }
-  return merged !== undefined ? { modelParams: merged } : {};
-}
-
-/** Per-provider shallow merge so layered providerOptions bags accumulate. */
-function mergeProviderOptions(
-  base?: Record<string, Record<string, unknown>>,
-  overlay?: Record<string, Record<string, unknown>>,
-): Record<string, Record<string, unknown>> | undefined {
-  if (base === undefined && overlay === undefined) return undefined;
-  const keys = new Set([
-    ...Object.keys(base ?? {}),
-    ...Object.keys(overlay ?? {}),
-  ]);
-  const out: Record<string, Record<string, unknown>> = {};
-  for (const key of keys) {
-    out[key] = { ...base?.[key], ...overlay?.[key] };
-  }
-  return out;
 }

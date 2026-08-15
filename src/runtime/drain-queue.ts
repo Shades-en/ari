@@ -9,13 +9,14 @@ import {
 import { toUserRecord } from './transcript-records.js';
 import { runTurnLoop } from './turn-loop.js';
 
+import type { CompactionGovernor } from './compaction/governor.js';
 import type { ConfigResolver, ResolvedTurnConfig } from './config-resolver.js';
 import type { EventChannel } from './event-channel.js';
 import type { Inbox } from './inbox.js';
 import type { StepExecutor } from './step-executor.js';
 import type { TranscriptWriter } from './transcript-writer.js';
 import type { SessionStore } from '../store/types.js';
-import type { TranscriptRecord, TurnResult } from '../types.js';
+import type { TokenUsage, TranscriptRecord, TurnResult } from '../types/index.js';
 
 /** Run turns until the Inbox queue is empty — one handle, one Idle (D22). */
 export async function runUntilIdle(args: {
@@ -29,12 +30,15 @@ export async function runUntilIdle(args: {
   metadata: Record<string, unknown>;
   abortSignal: AbortSignal;
   steps: StepExecutor;
+  compaction: CompactionGovernor;
+  watermark: TokenUsage | undefined;
   resolver: ConfigResolver;
   store: SessionStore;
 }): Promise<TurnResult> {
   let turnId = args.turnId;
   let resolved = args.resolved;
   let metadata = args.metadata;
+  let watermark = args.watermark;
   let last: TurnResult;
 
   for (;;) {
@@ -50,6 +54,8 @@ export async function runUntilIdle(args: {
         abortSignal: args.abortSignal,
         steps: args.steps,
         inbox: args.inbox,
+        compaction: args.compaction,
+        watermark,
       });
     } catch (error) {
       args.channel.close();
@@ -68,11 +74,8 @@ export async function runUntilIdle(args: {
       return last;
     }
 
-    // Next turn id before meta reload — error events need a turnId (D16).
-    // Take only after meta succeeds so a failed reload does not dequeue.
     turnId = randomUUID();
     try {
-      // Reload meta so session.update() during the prior turn applies (D14/D26).
       const meta = await args.store.getMeta(args.sessionId);
       if (meta === null) {
         throw new SessionNotFoundError(args.sessionId);
@@ -82,6 +85,7 @@ export async function runUntilIdle(args: {
         await args.resolver.persist(args.sessionId, resolved.selections);
       }
       metadata = meta.metadata ?? {};
+      watermark = meta.watermark;
     } catch (error) {
       const ariError =
         error instanceof AriError ? error : toSessionStoreError(error);
