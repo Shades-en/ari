@@ -21,10 +21,7 @@ import {
   memorySessionStore,
 } from 'ari';
 
-const DIM = '\x1b[2m';
-const CYAN = '\x1b[36m';
-const YELLOW = '\x1b[33m';
-const RESET = '\x1b[0m';
+import { CYAN, DIM, RESET, YELLOW } from './repl-style.js';
 
 const modelId = process.env['ARI_EXAMPLE_MODEL'] ?? 'gpt-5.4-mini';
 const openai = createOpenAI();

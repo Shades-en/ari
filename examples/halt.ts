@@ -21,11 +21,9 @@ import {
   SessionBusyError,
 } from 'ari';
 
-import type { AssistantMessage } from 'ari';
+import { DIM, RESET, YELLOW } from './repl-style.js';
 
-const DIM = '\x1b[2m';
-const YELLOW = '\x1b[33m';
-const RESET = '\x1b[0m';
+import type { AssistantMessage } from 'ari';
 
 const modelId = process.env['ARI_EXAMPLE_MODEL'] ?? 'gpt-5.4-mini';
 const openai = createOpenAI();

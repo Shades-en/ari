@@ -17,8 +17,7 @@ import { wrapLanguageModel } from 'ai';
 
 import { createAgent, memorySessionStore } from 'ari';
 
-const DIM = '\x1b[2m';
-const RESET = '\x1b[0m';
+import { DIM, RESET } from './repl-style.js';
 
 const modelId = process.env['ARI_EXAMPLE_MODEL'] ?? 'gpt-5.4-mini';
 const openai = createOpenAI();

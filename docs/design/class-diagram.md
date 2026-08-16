@@ -86,7 +86,7 @@ export interface Session {
   // (symmetric with run); steer joins the running turn and cannot (D26).
   queue(message: UserMessageInput, config?: SessionConfig): Promise<{ messageId: string }>;
   halt(): Promise<{ halted: boolean }>;                       // idempotent
-  fork(opts?: { atMessageId?: string }): Promise<Session>;    // composable: fork().run(...)
+  fork(opts?: { atMessageId?: string }): Promise<Session>;    // stamps forkedFrom / forkRoot on the new session
   transcript(): Promise<TranscriptRecord[]>;
   /** Patch session meta between turns — config and/or metadata (D26).
       run(msg, config) is this same patch folded atomically into starting a turn. */

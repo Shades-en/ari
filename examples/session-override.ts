@@ -14,12 +14,9 @@ import { z } from 'zod';
 
 import { createAgent, defineTool, memorySessionStore } from 'ari';
 
-import type { AriEvent, SessionConfig, TranscriptRecord } from 'ari';
+import { CYAN, DIM, previewRecord, RESET, YELLOW } from './repl-style.js';
 
-const DIM = '\x1b[2m';
-const CYAN = '\x1b[36m';
-const YELLOW = '\x1b[33m';
-const RESET = '\x1b[0m';
+import type { AriEvent, SessionConfig } from 'ari';
 const modelId = process.env['ARI_EXAMPLE_MODEL'] ?? 'gpt-5.4';
 const fastModelId = process.env['ARI_EXAMPLE_FAST_MODEL'] ?? 'gpt-5.4-mini';
 const openai = createOpenAI();
@@ -129,28 +126,6 @@ function streamDelta(delta: string): void {
   });
 }
 
-function preview(r: TranscriptRecord): string {
-  if (r.kind === 'compaction') {
-    return `${DIM}⋯ compacted (${String(r.tokensBefore)}→${String(r.tokensAfter)}) ⋯${RESET}`;
-  }
-  if (r.role === 'user') {
-    return `${CYAN}[user]${RESET} ${r.parts.map((p) => p.text).join('')}`;
-  }
-  if (r.role === 'tool') {
-    return `${DIM}[tool] ${r.parts.map((p) => `${p.toolName}=${JSON.stringify(p.output)}`).join(' ')}${RESET}`;
-  }
-  const body = r.parts
-    .map((p) =>
-      p.type === 'text'
-        ? p.text
-        : p.type === 'tool-call'
-          ? `${YELLOW}[call ${p.toolName}]${RESET}`
-          : `${DIM}[reasoning]${RESET}`,
-    )
-    .join(' ');
-  return `${YELLOW}[assistant]${RESET} ${body}`;
-}
-
 async function render(events: AsyncIterable<AriEvent>): Promise<void> {
   for await (const event of events) {
     if (event.type === 'turn-started') {
@@ -217,7 +192,7 @@ async function configCmd(line: string): Promise<boolean> {
   if (line === '/transcript' || line === 'transcript') {
     const records = await session.transcript();
     log(`${DIM}--- transcript (${String(records.length)}) ---${RESET}`);
-    for (const r of records) log(preview(r));
+    for (const r of records) log(previewRecord(r));
     return true;
   }
   if (line.startsWith('/model ')) {
@@ -295,7 +270,6 @@ async function onLine(raw: string): Promise<void> {
   try {
     const handle = await session.run(line);
     await render(handle.events);
-    await handle.result;
   } finally {
     busy = false;
     lineBuf = '';

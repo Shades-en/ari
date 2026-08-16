@@ -329,15 +329,18 @@ during grilling); ignoring per-turn system instructions (real use case exists).
 ### D15 — Branching: append-only history; edit = fork; bookkeeping deferred
 **What:** `fork(sessionId, atMessageId?) → new session ID` copies a history prefix under a
 new Redis key. "Editing message #12" is fork-at-#11 + new turn on the fork; ari has no edit
-operation. Branch-tree bookkeeping (lineage, active branch) is consumer business data —
-the consumer's long-term store, later. The consuming service exposes fork as a dumb passthrough endpoint. See
-ADR-0004.
+operation. The new session's meta gets `forkedFrom` (immediate predecessor) and `forkRoot`
+(tree root); roots omit both. Conversation id and which branch is active stay consumer
+business data. See ADR-0004 (amended: one hop on meta, not a tree).
 **Why:** Append-only is what per-step persistence already assumes; matches the Agent SDK's
-fork semantics; adding tree bookkeeping later is purely additive (new tables referencing
-stable session IDs — zero ari changes), which is the no-waterfall extensibility test.
+fork semantics; a consumer holding only the child id can still recover parent and root.
+Full trees and "active branch" remain additive consumer tables referencing stable session
+IDs.
 **Rejected:** In-place history mutation (destroys the original, breaks append-only, and
-migrating away from it later would be the waterfall trap); tree structures in Redis
-(relationships between sessions are business data, not short-term state).
+migrating away from it later would be the waterfall trap); tree structures or a
+conversation id in ari (product-level; the URL-stable id is the consumer's); stuffing
+lineage into the consumer `metadata` bag (collides with D13/D26 and with
+`metadata.parentSessionId` for sub-agents).
 
 ### D16 — Errors: typed hierarchy, audience-specific policies
 **What:** `AriError` base (code, message, cause) with `ProviderError`, `ToolError`,

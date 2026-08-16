@@ -6,6 +6,18 @@ export interface SessionMeta {
   createdAt: string;
   /** Opaque identity. Defaults to session id at create (guest convention). */
   userId: string;
+  /**
+   * Immediate predecessor session id. Set by `fork` on the new session;
+   * omitted on a root. Not consumer metadata (D15 / ADR-0004).
+   */
+  forkedFrom?: string;
+  /**
+   * First session in this fork tree. Set by `fork` on the new session;
+   * omitted on a root. Conversation / active-branch bookkeeping stays
+   * on the consuming service.
+   */
+  forkRoot?: string;
+  /** Consumer bag — ari never interprets it (D13/D26). */
   metadata?: Record<string, unknown>;
   config?: SessionConfig;
   watermark?: TokenUsage;
