@@ -91,9 +91,12 @@ export class Session {
    * Copy a history prefix under a new session id (D15 / ADR-0004).
    * Omit `atMessageId` to copy the full transcript. The original is
    * untouched; the fork is a ready Session (composable: `fork().run(...)`).
+   * Rejects {@link SessionBusyError} while a turn is running.
    */
   async fork(opts?: { atMessageId?: string }): Promise<Session> {
-    const id = await this.lifecycle.fork(this.id, opts?.atMessageId);
+    const id = await this.runtime.whileIdle(this.id, () =>
+      this.lifecycle.fork(this.id, opts?.atMessageId),
+    );
     return new Session(id, this.lifecycle, this.runtime);
   }
 

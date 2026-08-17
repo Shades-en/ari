@@ -6,6 +6,7 @@ import {
   createAgent,
   defineTool,
   memorySessionStore,
+  SessionBusyError,
   SessionNotFoundError,
 } from '../../src/index.js';
 import { scriptedModel } from '../helpers/mock-model.js';
@@ -32,6 +33,26 @@ describe('session.fork', () => {
     const agent = makeAgent();
     const session = agent.session('never-created');
     await expect(session.fork()).rejects.toBeInstanceOf(SessionNotFoundError);
+  });
+
+  it('rejects SessionBusyError while a turn is running', async () => {
+    const agent = createAgent({
+      models: {
+        main: scriptedModel({
+          text: ['slow'],
+          initialDelayInMs: 50,
+          chunkDelayInMs: 50,
+        }),
+      },
+      defaultModel: 'main',
+      store: memorySessionStore(),
+    });
+    const session = await agent.createSession();
+    const handle = await session.run('go');
+    await expect(session.fork()).rejects.toBeInstanceOf(SessionBusyError);
+    await handle.result;
+    const forked = await session.fork();
+    expect(forked.id).not.toBe(session.id);
   });
 
   it('copies full history to a new id; original transcript is unchanged', async () => {
