@@ -10,12 +10,9 @@ import { z } from 'zod';
 
 import { createAgent, defineTool, memorySessionStore } from 'ari';
 
-import type { AriEvent, Session, TranscriptRecord } from 'ari';
+import { CYAN, DIM, previewRecord, RESET, YELLOW } from './repl-style.js';
 
-const DIM = '\x1b[2m';
-const CYAN = '\x1b[36m';
-const YELLOW = '\x1b[33m';
-const RESET = '\x1b[0m';
+import type { AriEvent, Session } from 'ari';
 const modelId = process.env['ARI_EXAMPLE_MODEL'] ?? 'gpt-5.4';
 const openai = createOpenAI();
 
@@ -82,25 +79,6 @@ function eraseLive(): void {
   cursorTo(process.stdout, 0);
 }
 
-function preview(r: TranscriptRecord): string {
-  if (r.kind === 'compaction') {
-    return `${DIM}⋯ compacted (${String(r.tokensBefore)}→${String(r.tokensAfter)}) ⋯${RESET}`;
-  }
-  if (r.role === 'user') {
-    return `${CYAN}[user]${RESET} ${r.parts.map((p) => p.text).join('')}`;
-  }
-  if (r.role === 'tool') {
-    return `${DIM}[tool] ${r.parts.map((p) => `${p.toolName}=${JSON.stringify(p.output)}`).join(' ')}${RESET}`;
-  }
-  const body = r.parts
-    .map((p) =>
-      p.type === 'text' ? p.text : p.type === 'tool-call'
-        ? `${YELLOW}[call ${p.toolName}]${RESET}` : `${DIM}[reasoning]${RESET}`,
-    )
-    .join(' ');
-  return `${YELLOW}[assistant]${RESET} ${body}${r.interrupted === true ? ` ${DIM}(interrupted)${RESET}` : ''}`;
-}
-
 function log(line: string): void {
   above(() => {
     lineBuf = '';
@@ -141,7 +119,7 @@ async function render(events: AsyncIterable<AriEvent>): Promise<void> {
 async function showTranscript(): Promise<void> {
   const records = await session.transcript();
   log(`${DIM}--- transcript (${String(records.length)}) ---${RESET}`);
-  for (const r of records) log(preview(r));
+  for (const r of records) log(previewRecord(r));
 }
 
 async function onLine(raw: string): Promise<void> {
@@ -166,7 +144,6 @@ async function onLine(raw: string): Promise<void> {
     rl.prompt();
     try {
       await render(handle.events);
-      await handle.result;
     } finally {
       busy = false;
       lineBuf = '';

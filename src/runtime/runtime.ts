@@ -180,6 +180,14 @@ export class Runtime {
     });
   }
 
+  /**
+   * Run session-data work only when idle (fork). Same occupancy as compact.
+   */
+  async whileIdle<T>(sessionId: string, work: () => Promise<T>): Promise<T> {
+    if (this.closed) throw new AgentClosedError();
+    return this.turns.withHold(sessionId, work);
+  }
+
   halt(sessionId: string): { halted: boolean } {
     return this.turns.halt(sessionId);
   }

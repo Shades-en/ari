@@ -37,7 +37,7 @@ _Avoid_: mailbox, command queue
 ### Sessions
 
 **Fork**:
-Creating a new session whose history is a copy of another session's (optionally up to a given message). The original is untouched; the fork gets its own ID. The mechanism for conversation branching — branch bookkeeping is the consumer's concern.
+Creating a new session whose history is a copy of another session's (optionally up to a given message). The original is untouched; the fork gets its own ID. Ari stamps `forkedFrom` (immediate predecessor) and `forkRoot` (tree root) on the new session's meta. Conversation id and which branch is active are the consumer's concern.
 _Avoid_: branch (that's the product-level concept built on forks), clone
 
 **User**:

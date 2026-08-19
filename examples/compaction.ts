@@ -22,12 +22,9 @@ import { createOpenAI } from '@ai-sdk/openai';
 
 import { createAgent, memorySessionStore } from 'ari';
 
-import type { AriEvent, TranscriptRecord } from 'ari';
+import { CYAN, DIM, RESET, YELLOW } from './repl-style.js';
 
-const DIM = '\x1b[2m';
-const CYAN = '\x1b[36m';
-const YELLOW = '\x1b[33m';
-const RESET = '\x1b[0m';
+import type { AriEvent, TranscriptRecord } from 'ari';
 
 const modelId = process.env['ARI_EXAMPLE_MODEL'] ?? 'gpt-5.4-mini';
 const cheapId = process.env['ARI_EXAMPLE_COMPACTION_MODEL'] ?? modelId;
@@ -98,7 +95,6 @@ for await (const line of rl) {
   for await (const event of handle.events) {
     printEvent(event);
   }
-  await handle.result;
   console.log();
   rl.prompt();
 }

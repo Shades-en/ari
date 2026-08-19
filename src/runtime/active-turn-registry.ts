@@ -56,6 +56,19 @@ export class ActiveTurnRegistry {
     this.holds.delete(sessionId);
   }
 
+  /** Occupy, run `work`, then release — used by between-turn session ops. */
+  async withHold<T>(
+    sessionId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    this.hold(sessionId);
+    try {
+      return await work();
+    } finally {
+      this.releaseHold(sessionId);
+    }
+  }
+
   /** True while a turn is registered or a compact hold is active. */
   isBusy(sessionId: string): boolean {
     return this.active.has(sessionId) || this.holds.has(sessionId);

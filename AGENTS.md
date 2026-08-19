@@ -51,6 +51,9 @@ optional polish. Lead with call-site mental model and when to use the API (UI â†
 mapping, SSE vs `sessionId`-only routes); skip issue/ADR/acceptance-criteria framing.
 Stay product-neutral; match existing example style. Prefer concise demos; go longer
 only when interactivity or streaming UX earns the lines (see File size).
+For a new session verb a chat UI would drive live, ship an interactive REPL
+(see `examples/compaction.ts`, `examples/steer-queue.ts`). Keep a short
+scripted demo only when the call site is the whole lesson (`examples/run.ts`).
 Run with `OPENAI_API_KEY=â€¦ pnpm example examples/<name>.ts`.
 
 ## Branches and PRs

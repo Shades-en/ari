@@ -87,6 +87,19 @@ export class Session {
     return this.runtime.update(this.id, patch);
   }
 
+  /**
+   * Copy a history prefix under a new session id (D15 / ADR-0004).
+   * Omit `atMessageId` to copy the full transcript. The original is
+   * untouched; the fork is a ready Session (composable: `fork().run(...)`).
+   * Rejects {@link SessionBusyError} while a turn is running.
+   */
+  async fork(opts?: { atMessageId?: string }): Promise<Session> {
+    const id = await this.runtime.whileIdle(this.id, () =>
+      this.lifecycle.fork(this.id, opts?.atMessageId),
+    );
+    return new Session(id, this.lifecycle, this.runtime);
+  }
+
   /** The full append-only Transcript, every record in order. */
   async transcript(): Promise<TranscriptRecord[]> {
     const { records } = await this.lifecycle.load(this.id);

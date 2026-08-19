@@ -3,9 +3,18 @@
 Ari has no operation that rewrites session history in place. The branching primitive is
 `fork(sessionId, atMessageId?) → new session ID` — a copy of a history prefix under a new
 key; the original is untouched. "The user edited message #12" is implemented by consumers as
-fork-at-#11 plus a new turn on the fork. Branch-tree bookkeeping (lineage, which branch is
-active) is business data and lives in the consuming service (the consumer's long-term store, later);
-ari and Redis hold sessions, not relationships between sessions.
+fork-at-#11 plus a new turn on the fork.
+
+Ari stamps one hop of lineage on the **new** session's first-class meta: `forkedFrom`
+(immediate predecessor) and `forkRoot` (first session in this fork tree). Roots omit
+both. That is not a branch tree and not a conversation id — which branch is *active*,
+and any conversation id in a URL, stay on the consuming service. The consumer `metadata`
+bag is not used for this (it remains consumer-only; D13/D26).
+
+**Amendment:** the original form of this ADR stored no relationships at all. One hop
+on session meta was added so a caller that only holds the child id can still recover
+parent and root without inventing a conversation id inside ari. Full trees, sibling
+lists, and "active branch" remain consumer tables referencing these stable session ids.
 
 Append-only is what per-step persistence already assumes, it matches the Claude Agent SDK's
 fork semantics, and it makes the future branching UI purely additive — new tables
